@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Iterable
 
 from . import layout
 from .config import Settings
@@ -27,26 +28,30 @@ def _stale_before() -> str:
     return (datetime.now(timezone.utc) - STALE_AFTER).strftime(_TIME)
 
 
-def claim(conn: sqlite3.Connection, worker_id: str, statuses: tuple[str, ...]) -> str | None:
+def claim(conn: sqlite3.Connection, worker_id: str, statuses: tuple[str, ...],
+          exclude: Iterable[str] = ()) -> str | None:
     """Lock the oldest free job in one of `statuses` for `worker_id`, or return None.
 
     One UPDATE does the check and the lock, so two workers cannot both win. A
     lock older than 15 minutes belongs to a dead worker and may be taken.
+    `exclude` holds job ids to leave alone for now (waiting before a retry).
     """
+    exclude = list(exclude)
     marks = ",".join("?" * len(statuses))
+    skip = f"AND id NOT IN ({','.join('?' * len(exclude))})" if exclude else ""
     stale = _stale_before()
     now = now_iso()
     row = conn.execute(
         f"""
         UPDATE jobs SET locked_by = ?, locked_at = ?, attempts = attempts + 1, updated_at = ?
         WHERE id = (SELECT id FROM jobs
-                    WHERE status IN ({marks}) AND attempts < ?
+                    WHERE status IN ({marks}) AND attempts < ? {skip}
                       AND (locked_by IS NULL OR locked_at < ?)
                     ORDER BY id LIMIT 1)
           AND (locked_by IS NULL OR locked_at < ?)
         RETURNING id
         """,
-        (worker_id, now, now, *statuses, MAX_ATTEMPTS, stale, stale),
+        (worker_id, now, now, *statuses, MAX_ATTEMPTS, *exclude, stale, stale),
     ).fetchone()
     conn.commit()
     return row[0] if row else None

@@ -147,14 +147,30 @@ class _PageScan:
     text: str = ""
 
 
-def _scan_pages(pdf: Path, keep_text: bool = False) -> list[_PageScan]:
-    """Size, text-layer length and ink share of every page. Raises ParseError if the file will not open."""
+def _open(pdf: Path) -> pdfium.PdfDocument:
     try:
-        doc = pdfium.PdfDocument(str(pdf))
+        return pdfium.PdfDocument(str(pdf))
     except Exception as exc:
         if "password" in str(exc).lower():
             raise ParseError("This PDF is encrypted (it needs a password), so it could not be read.") from exc
         raise ParseError("This file is unreadable: it is not a valid PDF.") from exc
+
+
+def page_count(pdf: Path) -> int:
+    """Number of pages. Raises ParseError for an encrypted or unreadable file."""
+    doc = _open(Path(pdf))
+    try:
+        count = len(doc)
+    finally:
+        doc.close()
+    if count == 0:
+        raise ParseError("This file is unreadable: the PDF has no pages.")
+    return count
+
+
+def _scan_pages(pdf: Path, keep_text: bool = False) -> list[_PageScan]:
+    """Size, text-layer length and ink share of every page. Raises ParseError if the file will not open."""
+    doc = _open(pdf)
     try:
         count = len(doc)
         if count == 0:

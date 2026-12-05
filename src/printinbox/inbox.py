@@ -10,13 +10,17 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import shutil
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import jobs, layout
 from .clientmap import ClientMap, split_client
 from .config import Settings
 
+_EXTENSIONS = {"application/pdf": "pdf", "image/urf": "urf", "image/pwg-raster": "pwg", "image/jpeg": "jpg"}
 _PAYLOAD_RE = re.compile(r"^payload\.([a-z0-9]{1,8})$")
 _RECEIVED_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
@@ -87,6 +91,47 @@ def intake(conn: sqlite3.Connection, s: Settings, item: Path, clients: ClientMap
         raise IntakeError(f"a job folder already exists for {job_id}")
     target.parent.mkdir(parents=True, exist_ok=True)
     os.rename(item, target)
+    return job_id
+
+
+def new_job_id() -> str:
+    """Same shape as the hook's ids: UTC time plus eight random hex digits."""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+
+
+def submit(s: Settings, source: Path, *, job_name: str | None = None, user_name: str = "",
+           content_type: str | None = None, received_at: str | None = None, job_id: str | None = None) -> str:
+    """Put a file into the inbox exactly as the IPP hook would. Returns the job id."""
+    from .normalize import sniff
+
+    source = Path(source)
+    job_id = job_id or new_job_id()
+    if not layout.is_job_id(job_id):
+        raise ValueError(f"not a job id: {job_id!r}")
+    content_type = content_type or sniff(source) or "application/octet-stream"
+    ext = _EXTENSIONS.get(content_type, "bin")
+    inbox = layout.inbox_dir(s)
+    tmp = inbox / f".tmp-{job_id}"
+    tmp.mkdir(parents=True)
+    try:
+        shutil.copyfile(source, tmp / f"payload.{ext}")
+        meta = {
+            "id": job_id,
+            "received_at": received_at or jobs.now_iso(),
+            "ipp_job_id": 0,
+            "ipp_job_uuid": "",
+            "job_name": job_name if job_name is not None else source.name,
+            "user_name": user_name,
+            "content_type": content_type,
+            "spool_path": "",
+            "payload": f"payload.{ext}",
+            "size_bytes": (tmp / f"payload.{ext}").stat().st_size,
+        }
+        (tmp / "meta.json").write_text(json.dumps(meta))
+        os.rename(tmp, inbox / job_id)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return job_id
 
 

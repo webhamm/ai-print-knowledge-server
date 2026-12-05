@@ -59,3 +59,22 @@ def clients(s):
     from printinbox.clientmap import ClientMap
 
     return ClientMap(s.data_dir / "logs" / "ippeveprinter.log", s.data_dir / "logs" / "clientmap.json")
+
+
+@pytest.fixture(scope="session")
+def testpage_pdf(tmp_path_factory):
+    """The generated one-page test document (heading, sentence with 7391, a table)."""
+    import pdfs
+
+    return pdfs.testpage(tmp_path_factory.mktemp("docs") / "testpage.pdf")
+
+
+@pytest.fixture
+def run_worker(s):
+    """Run the worker until the inbox and the queue are empty."""
+    from printinbox import worker
+
+    def _run():
+        worker.run(s, once=True)
+
+    return _run
