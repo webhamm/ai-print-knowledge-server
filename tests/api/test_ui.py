@@ -113,3 +113,18 @@ def test_parse_progress_is_shown(fresh, add_job_row):
 def test_static_assets_are_served(lib):
     assert "hx-get" in lib.client.get("/static/app.js").text
     assert lib.client.get("/static/app.css").status_code == 200
+
+
+def test_card_says_how_far_the_pictures_are(fresh, add_job_row):
+    import re
+
+    s, client = fresh()
+    for n, status in enumerate(["none", "pending", "done", "partial", "failed"], start=1):
+        add_job_row(s, f"2026120{n}T100000Z-0000000{n}", title=f"Doc {status}", caption_status=status)
+    page = client.get("/").text
+    said = {}
+    for card in re.findall(r'<article class="card".*?</article>', page, re.DOTALL):
+        name = re.search(r"Doc (\w+)", card).group(1)
+        said[name] = ("Describing pictures" in card, "Some pictures not described" in card)
+    assert said == {"none": (False, False), "pending": (True, False), "done": (False, False),
+                    "partial": (False, True), "failed": (False, True)}

@@ -73,7 +73,7 @@ def test_figure_and_table_assets(done):
     (figure,) = rows(done.conn, done.job_id, "figure")
     assert (figure["id"], figure["path"], figure["mime"], figure["page_no"]) == (
         f"{done.job_id}-f0001", "figures/f0001.png", "image/png", 1)
-    assert figure["width"] >= 600 and figure["caption_status"] == "none"
+    assert figure["width"] >= 600 and figure["caption_status"] == "pending"
     with Image.open(done.job_dir / "figures" / "f0001.png") as image:
         assert image.format == "PNG" and image.size == (figure["width"], figure["height"]) == (640, 400)
         # The chart itself, not a neighbouring part of the page: blue bars on white.

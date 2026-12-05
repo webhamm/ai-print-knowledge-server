@@ -1,4 +1,6 @@
 """One job through its stages: normalize → parse → render → chunk and index.
+Pages that text recognition could not read are given to the vision model on
+the way, and the job's pictures are queued to be described afterwards.
 
 Each stage records itself in `job.json` and is skipped when its output is
 already there, so a retry after a crash carries on instead of starting over.
@@ -13,12 +15,13 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import assets, index, jobs, layout, normalize, render
+from . import assets, captions, index, jobs, layout, normalize, render
 from .chunk import chunk_blocks
-from .config import Settings
+from .config import RemoteInferenceBlocked, Settings
 from .jobs import write_manifest  # noqa: F401  (the manifest is written through here)
 from .markdown import link_assets
 from .parse import Block, Figure, PageInfo, ParsedDoc, ParseError, Table, blocks_to_markdown, parse_pdf
+from .vlm import PictureUnreadable, VisionClient, VisionUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -26,10 +29,14 @@ READY = ("ready", "ready_degraded")
 _PARSE_FILES = ("parsed.json", "docling.json")      # what a reprint takes over from the first print,
 _PARSE_FOLDERS = ("tables", "figures")              # besides writing its own document.md
 _ASSET_KINDS = ("page", "thumb", "figure", "table")
+TRANSCRIBE_MAX_PAGES = 10       # unread pages given to the vision model while the job is processed
 
 
-def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
-    """Run every stage that still needs running, then release the job as ready (or failed)."""
+def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: VisionClient | None = None) -> None:
+    """Run every stage that still needs running, then release the job as ready (or failed).
+
+    With `vision`, pages that text recognition could not read are transcribed by the vision model.
+    """
     job = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
     if job is None:
         raise KeyError(job_id)
@@ -40,7 +47,10 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
         _normalize(conn, job, job_dir, manifest)
         parsed = _parse(conn, s, job, job_dir, manifest)
         _render(conn, job_id, job_dir, manifest, parsed)
+        parsed = _transcribe(conn, job, job_dir, manifest, parsed, vision)
+        captions.select_targets(conn, job_id, parsed)
         _index(conn, job_id, job_dir, manifest, parsed)
+        captions.sync_job(conn, s, job_id, manifest)
     except (ParseError, normalize.UnsupportedFormat, normalize.RasterError) as exc:
         # Nothing a retry could fix: say why and keep the original for download.
         manifest["error"] = str(exc)
@@ -157,6 +167,7 @@ def _render(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc)
     records += [assets.record_for_file(job_dir, "figure", f.page_no, f.seq, width=f.width, height=f.height,
                                        bbox=f.bbox) for f in parsed.figures]
     records += [assets.record_for_file(job_dir, "table", t.page_no, t.seq, bbox=t.bbox) for t in parsed.tables]
+    _keep_captions(conn, job_id, manifest, records)
     conn.execute(f"DELETE FROM assets WHERE job_id = ? AND kind IN ({marks})", (job_id, *_ASSET_KINDS))
     assets.register(conn, job_id, records)
     manifest["assets"] = assets.to_manifest(records)
@@ -166,9 +177,81 @@ def _render(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc)
                    f"{pages} page picture(s), {len(parsed.figures)} figure(s), {len(parsed.tables)} table file(s)")
 
 
+def _keep_captions(conn, job_id: str, manifest: dict, records: list[assets.AssetRecord]) -> None:
+    """Rendering again must not lose what the vision model already said: a
+    picture with the same bytes as one described before keeps its description."""
+    said = {(a.kind, a.sha256): a
+            for a in [*assets.from_manifest(manifest.get("assets") or []), *assets.records_of(conn, job_id)]
+            if a.caption_status == "done"}
+    for record in records:
+        old = said.get((record.kind, record.sha256))
+        if old is not None:
+            record.caption_status = "done"
+            record.caption, record.description, record.visible_text = old.caption, old.description, old.visible_text
+            record.image_kind, record.caption_model = old.image_kind, old.caption_model
+
+
+def _transcribe(conn, job, job_dir: Path, manifest: dict, parsed: ParsedDoc,
+                vision: VisionClient | None) -> ParsedDoc:
+    """Give pages that text recognition could not read to the vision model, a few
+    per job; what it reads becomes part of the document. Pages it does not get
+    to are described later from the caption queue instead."""
+    read_before = {b.page_no for b in parsed.blocks if b.kind == "page"}
+    unread = [p.page_no for p in parsed.pages if captions.needs_reading(p) and p.page_no not in read_before]
+    if not unread or vision is None:
+        return parsed
+    if not vision.healthy():
+        jobs.add_event(conn, job["id"], "transcribe", "warning",
+                       f"{len(unread)} page(s) could not be read as text and the vision model is not answering; "
+                       "they will be described when it is back")
+        return parsed
+    texts: dict[int, str] = {}
+    failures = 0
+    for page_no in unread[:TRANSCRIBE_MAX_PAGES]:
+        try:
+            texts[page_no] = vision.transcribe_page(job_dir / assets.rel_path("page", page_no))
+        except (VisionUnavailable, PictureUnreadable, RemoteInferenceBlocked) as exc:
+            log.warning("page %s of %s was not transcribed: %s", page_no, job["id"], exc)
+            failures += 1
+            if failures == 2:       # the model is not coping; do not hold the job up for the rest
+                break
+    left = len(unread) - len(texts)
+    later = f"; {left} more will be described later" if left else ""
+    if not texts:
+        jobs.add_event(conn, job["id"], "transcribe", "warning", f"the vision model could not read any page{later}")
+        return parsed
+    blocks = _with_page_text(parsed.blocks, texts)
+    parsed = dataclasses.replace(parsed, blocks=blocks, markdown=blocks_to_markdown(blocks))
+    manifest["stages"].pop("index", None)       # the text changed: whatever was indexed is out of date
+    jobs.write_manifest(job_dir, manifest)
+    _save_parsed(job_dir, parsed, job["id"])
+    jobs.add_event(conn, job["id"], "transcribe", "info", f"{len(texts)} page(s) read by the vision model{later}")
+    return parsed
+
+
+def _with_page_text(blocks: list[Block], texts: dict[int, str]) -> list[Block]:
+    """The blocks with each transcribed page's text in place of what recognition
+    made of that page. Pictures and tables found on the page stay."""
+    out: list[Block] = []
+    waiting = sorted(texts)
+
+    def place(upto: int) -> None:
+        while waiting and waiting[0] <= upto:
+            page_no = waiting.pop(0)
+            out.append(Block("page", 0, texts[page_no], page_no, page_no))
+
+    for block in blocks:
+        place(block.page_no)
+        if block.page_no in texts and block.kind in ("heading", "text"):
+            continue
+        out.append(block)
+    place(max(texts))
+    return out
+
+
 def _index(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) -> None:
     stored = conn.execute(
-        "SELECT count(*) FROM chunks WHERE job_id = ? AND kind IN ('text', 'table')", (job_id,)).fetchone()[0]
+        "SELECT count(*) FROM chunks WHERE job_id = ? AND seq < ?", (job_id, index.CAPTION_SEQ)).fetchone()[0]
     if _done(manifest, "index") and stored == manifest["stages"]["index"].get("chunks"):
         return
     jobs.set_status(conn, job_id, "indexing")

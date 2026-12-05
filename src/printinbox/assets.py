@@ -35,6 +35,11 @@ class AssetRecord:
     height: int | None = None
     bbox: tuple | None = None  # left, top, right, bottom as page fractions
     caption_status: str = "none"
+    caption: str | None = None          # what the vision model said, once it has
+    description: str | None = None
+    visible_text: str | None = None
+    image_kind: str | None = None
+    caption_model: str | None = None
 
 
 def rel_path(kind: str, seq: int) -> str:
@@ -61,10 +66,11 @@ def register(conn: sqlite3.Connection, job_id: str, records: list[AssetRecord]) 
         conn.execute(f"DELETE FROM assets WHERE job_id = ? AND kind IN ({','.join('?' * len(kinds))})",
                      (job_id, *kinds))
     conn.executemany(
-        "INSERT INTO assets(id, job_id, kind, page_no, seq, path, mime, sha256, width, height, bbox, caption_status)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO assets(id, job_id, kind, page_no, seq, path, mime, sha256, width, height, bbox, caption_status,"
+        " caption, description, visible_text, image_kind, caption_model) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [(asset_id, job_id, r.kind, r.page_no, r.seq, r.path, r.mime, r.sha256, r.width, r.height,
-          json.dumps(list(r.bbox)) if r.bbox is not None else None, r.caption_status)
+          json.dumps(list(r.bbox)) if r.bbox is not None else None, r.caption_status,
+          r.caption, r.description, r.visible_text, r.image_kind, r.caption_model)
          for asset_id, r in zip(ids, records)],
     )
     conn.commit()
@@ -84,6 +90,16 @@ def path(s: Settings, row) -> Path:
     """Where the asset's file is. Built from its id alone."""
     job_id, kind, seq = layout.parse_asset_id(row["id"])
     return layout.job_dir(s, job_id) / rel_path(kind, seq)
+
+
+def records_of(conn: sqlite3.Connection, job_id: str) -> list[AssetRecord]:
+    """The job's assets as stored now, captions included, in the order they were registered."""
+    return [
+        AssetRecord(r["kind"], r["page_no"], r["seq"], r["path"], r["mime"], r["sha256"], r["width"], r["height"],
+                    tuple(json.loads(r["bbox"])) if r["bbox"] else None, r["caption_status"], r["caption"],
+                    r["description"], r["visible_text"], r["image_kind"], r["caption_model"])
+        for r in conn.execute("SELECT * FROM assets WHERE job_id = ? ORDER BY rowid", (job_id,))
+    ]
 
 
 def to_manifest(records: list[AssetRecord]) -> list[dict]:

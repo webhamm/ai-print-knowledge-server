@@ -1,4 +1,5 @@
-"""The worker loop: take in what the printer left, then process one job at a time."""
+"""The worker loop: take in what the printer left, process one job at a time,
+and describe pictures whenever no job is waiting."""
 from __future__ import annotations
 
 import logging
@@ -8,9 +9,10 @@ import sqlite3
 import threading
 import time
 
-from . import db, inbox, jobs, layout, pipeline
+from . import captions, db, inbox, jobs, layout, pipeline
 from .clientmap import ClientMap
 from .config import Settings
+from .vlm import VisionClient
 
 log = logging.getLogger(__name__)
 
@@ -20,12 +22,15 @@ RETRY_DELAY_SECONDS = 60.0
 ALIVE_SECONDS = 10.0        # how often the worker notes that it is running (shown on the status page)
 
 
-def run(s: Settings, *, once: bool = False) -> None:
-    """Poll forever; with `once`, stop when the inbox and the queue are empty.
+def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None) -> None:
+    """Poll forever; with `once`, stop when the inbox and the queue are empty
+    and no picture is due to be described.
 
-    In `once` mode a job that fails is left for the next run rather than
-    retried straight away.
+    A waiting job always goes before a waiting picture. In `once` mode a job
+    or a picture that fails is left for the next run rather than retried
+    straight away.
     """
+    client = vision or VisionClient(s)
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     conn = db.connect(s.db_path)
     db.migrate(conn, embed_dim=s.embed_dim)
@@ -44,16 +49,30 @@ def run(s: Settings, *, once: bool = False) -> None:
             exclude = [job_id for job_id, until in waiting.items() if once or until > now]
             job_id = jobs.claim(conn, worker_id, jobs.WORKABLE, exclude=exclude)
             if job_id:
-                if process(conn, s, job_id, worker_id):
+                if process(conn, s, job_id, worker_id, vision=client):
                     waiting.pop(job_id, None)
                 else:
                     waiting[job_id] = now + RETRY_DELAY_SECONDS
                 continue
+            if describe_one(conn, s, client):
+                continue        # look for a new print before the next picture
             if once:
                 return
             time.sleep(POLL_SECONDS)
     finally:
         conn.close()
+        if vision is None:
+            client.close()
+
+
+def describe_one(conn: sqlite3.Connection, s: Settings, client: VisionClient) -> bool:
+    """Describe one waiting picture. False when none is due, or when the queue itself is in trouble."""
+    try:
+        return bool(captions.run_once(conn, s, client))
+    except Exception:
+        log.exception("the caption queue failed")
+        conn.rollback()
+        return False
 
 
 def intake_all(conn: sqlite3.Connection, s: Settings, clients: ClientMap) -> int:
@@ -72,13 +91,14 @@ def intake_all(conn: sqlite3.Connection, s: Settings, clients: ClientMap) -> int
     return taken
 
 
-def process(conn: sqlite3.Connection, s: Settings, job_id: str, worker_id: str) -> bool:
+def process(conn: sqlite3.Connection, s: Settings, job_id: str, worker_id: str,
+            vision: VisionClient | None = None) -> bool:
     """Process one claimed job, keeping its lock fresh. Returns False if it failed."""
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat, args=(s, job_id, worker_id, stop), daemon=True)
     beat.start()
     try:
-        pipeline.process_job(conn, s, job_id)
+        pipeline.process_job(conn, s, job_id, vision=vision)
         return True
     except Exception as exc:
         log.exception("job %s failed", job_id)

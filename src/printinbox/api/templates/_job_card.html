@@ -13,7 +13,7 @@
     <p class="state">
       <span class="badge badge-{{ job.status }}">{{ job.status_label }}</span>
       {% if job.progress %}<span class="progress">{{ job.progress }}</span>{% endif %}
-      {% if job.caption_status in ("pending", "partial") %}<span class="badge badge-soft">Describing pictures</span>{% endif %}
+      {% if job.caption_status == "pending" %}<span class="badge badge-soft">Describing pictures</span>{% elif job.caption_status in ("partial", "failed") %}<span class="badge badge-soft">Some pictures not described</span>{% endif %}
       {% if job.duplicate_of %}<span class="badge badge-soft">Reprint</span>{% endif %}
     </p>
     {% if job.status == "failed" and job.error %}<p class="error">{{ job.error }}</p>{% endif %}

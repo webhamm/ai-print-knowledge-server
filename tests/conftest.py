@@ -8,6 +8,27 @@ import pytest
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True, scope="session")
+def offline():
+    """No test reaches a real model server: a client built without its own
+    transport gets one that refuses every connection. Session-wide, so that
+    fixtures of any scope are covered too."""
+    try:
+        import httpx
+
+        from printinbox import vlm
+    except ImportError:          # the host-only front-end tests run without the package
+        yield
+        return
+
+    def refuse(request):
+        raise httpx.ConnectError("the test suite does not use the network", request=request)
+
+    before, vlm.DEFAULT_TRANSPORT = vlm.DEFAULT_TRANSPORT, httpx.MockTransport(refuse)
+    yield
+    vlm.DEFAULT_TRANSPORT = before
+
+
 @pytest.fixture
 def s(tmp_path):
     from printinbox.config import Settings

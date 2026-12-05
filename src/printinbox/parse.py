@@ -46,11 +46,11 @@ class ParseError(Exception):
 
 @dataclass
 class Block:
-    kind: Literal["heading", "text", "table", "figure"]
+    kind: Literal["heading", "text", "table", "figure", "page"]   # page: a whole page read by the vision model
     level: int               # heading depth, 1 = document title; 0 for other kinds
     text: str
     page_no: int
-    ref_seq: int | None      # table or figure number this block stands for
+    ref_seq: int | None      # table, figure or page number this block stands for
 
 
 @dataclass

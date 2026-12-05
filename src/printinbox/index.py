@@ -11,6 +11,7 @@ from .chunk import Chunk
 from .config import Settings
 
 KEYWORD_POOL = 50
+CAPTION_SEQ = 100_000       # chunks numbered from here hold picture descriptions and belong to the caption queue
 _MAX_QUERY_WORDS = 32
 _FILLER = frozenset("""
 a about all an and any are as at be been by can could did do does for from had has have how i in is it its
@@ -42,8 +43,8 @@ class SearchResult:
 
 
 def write_chunks(conn: sqlite3.Connection, job_id: str, chunks: list[Chunk]) -> None:
-    """Replace the job's text and table chunks. Caption chunks belong to the caption queue."""
-    conn.execute("DELETE FROM chunks WHERE job_id = ? AND kind IN ('text', 'table')", (job_id,))
+    """Replace the chunks made from the job's own text. Caption chunks belong to the caption queue."""
+    conn.execute("DELETE FROM chunks WHERE job_id = ? AND seq < ?", (job_id, CAPTION_SEQ))
     for c in chunks:
         asset = layout.asset_id(job_id, c.asset_kind, c.asset_seq) if c.asset_kind and c.asset_seq is not None else None
         cur = conn.execute(

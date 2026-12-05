@@ -73,6 +73,11 @@ def chunk_blocks(blocks: list[Block]) -> list[Chunk]:
             flush()
             for piece in _split_table(block.text):
                 add("table", piece, block.page_no, block.page_no, asset_kind="table", asset_seq=block.ref_seq)
+        elif block.kind == "page":
+            # A page the vision model read: its own chunks, tied to the picture of the page.
+            flush()
+            for piece in _split_text(block.text):
+                add("page", piece, block.page_no, block.page_no, asset_kind="page", asset_seq=block.ref_seq)
         elif block.kind == "figure" and block.ref_seq is None:
             continue
         else:
