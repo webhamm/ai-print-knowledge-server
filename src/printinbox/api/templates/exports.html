@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Exports · Print Inbox{% endblock %}
+{% block main %}
+{% if not total %}
+<section class="empty">
+  <h1>No exports yet</h1>
+  <p>Files made from what was printed appear here: ask Hermes for a report, a spreadsheet or a summary in the format you need,
+     or open a print and use one of its export buttons.</p>
+</section>
+{% else %}
+<h1>Exports</h1>
+<p class="count">{{ total }} file{{ "" if total == 1 else "s" }}, newest first</p>
+<ul class="exports">
+  {% for item in exports %}
+  <li class="panel">
+    <h2><a href="/exports/{{ item.export_id }}">{{ item.title or item.filename }}</a> <span class="badge">{{ item.format }}</span></h2>
+    <p class="meta"><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time> · {{ item.size_bytes | filesize }} ·
+       {{ "made on this page" if item.created_by == "portal" else "made by Hermes" }}</p>
+    {% if item.request %}<p class="asked">{{ item.request }}</p>{% endif %}
+    {% if item.sources %}
+    <p class="meta">From:
+      {% for source in item.sources %}<a href="/jobs/{{ source.job_id }}">{{ source.title }}</a>{{ "" if loop.last else ", " }}{% endfor %}
+    </p>
+    {% endif %}
+    <p class="actions"><a class="button" href="{{ item.path }}">Download {{ item.filename }}</a></p>
+  </li>
+  {% endfor %}
+</ul>
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a href="/exports?page={{ page - 1 }}">Newer</a>{% endif %}
+  <span class="muted">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="/exports?page={{ page + 1 }}">Older</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

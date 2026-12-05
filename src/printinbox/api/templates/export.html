@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title or item.filename }} · Exports · Print Inbox{% endblock %}
+{% block main %}
+<header class="job-head">
+  <h1>{{ item.title or item.filename }}</h1>
+  <p class="state"><span class="badge">{{ item.format }}</span></p>
+</header>
+
+<section class="panel">
+  <dl class="facts">
+    <div><dt>File</dt><dd>{{ item.filename }}</dd></div>
+    <div><dt>Size</dt><dd>{{ item.size_bytes | filesize }}</dd></div>
+    <div><dt>Made</dt><dd><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time>, {{ "on this page" if item.created_by == "portal" else "by Hermes" }}</dd></div>
+    {% if item.request %}<div><dt>What was asked for</dt><dd>{{ item.request }}</dd></div>{% endif %}
+    {% if item.sources %}
+    <div><dt>Made from</dt><dd>{% for source in item.sources %}<a href="/jobs/{{ source.job_id }}">{{ source.title }}</a>{{ "" if loop.last else ", " }}{% endfor %}</dd></div>
+    {% endif %}
+  </dl>
+  <p class="actions"><a class="button" href="{{ item.path }}">Download</a> <a class="button" href="/exports">All exports</a></p>
+</section>
+
+<section class="panel" id="preview">
+  <h2>Preview</h2>
+  {% if preview.kind == "markdown" %}<div class="document">{{ preview.html }}</div>
+  {% elif preview.kind == "text" %}<pre class="plain">{{ preview.text }}</pre>
+  {% elif preview.kind == "table" %}
+  <div class="document">
+    <table>
+      {% for row in preview.rows %}
+      <tr>
+        {% if loop.first %}{% for cell in row %}<th>{{ cell }}</th>
+        {% endfor %}{% else %}{% for cell in row %}<td>{{ cell }}</td>
+        {% endfor %}{% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% elif preview.kind == "html" %}<iframe class="preview" sandbox src="{{ item.path }}?inline=1" title="Preview of {{ item.filename }}"></iframe>
+  {% elif preview.kind == "pdf" %}
+  <object class="pdf" data="{{ item.path }}?inline=1" type="application/pdf">
+    <p><a href="{{ item.path }}?inline=1">Open the PDF</a></p>
+  </object>
+  {% elif preview.kind == "missing" %}<p class="muted">The file is no longer on disk.</p>
+  {% else %}<p class="muted">No preview for this format. Download the file to open it.</p>{% endif %}
+  {% if preview.cut %}<p class="muted">Only the beginning is shown here. Download the file to see all of it.</p>{% endif %}
+</section>
+{% endblock %}

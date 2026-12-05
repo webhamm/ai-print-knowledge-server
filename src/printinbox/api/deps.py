@@ -49,6 +49,13 @@ def require_view(request: Request, credentials: HTTPBasicCredentials | None = De
     raise HTTPException(401, "A password is needed to view Print Inbox.", headers=_CHALLENGE)
 
 
+def require_same_site(request: Request) -> None:
+    """A form on some other website must not be able to make things happen here."""
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
+        raise HTTPException(403, "This must come from the portal itself.")
+
+
 def require_admin(request: Request, credentials: HTTPBasicCredentials | None = Depends(_basic)) -> None:
     """Reprocess, re-caption and delete: off unless PORTAL_ADMIN_PASSWORD is set."""
     s: Settings = request.app.state.settings

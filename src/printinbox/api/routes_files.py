@@ -10,11 +10,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from PIL import Image
 
-from .. import assets, library
+from .. import assets, export, library
 from ..config import Settings
 from .deps import get_conn, get_settings
 
 router = APIRouter()
+
+_EXPORT_TYPES = {
+    "txt": "text/plain", "md": "text/markdown", "html": "text/html", "csv": "text/csv", "rst": "text/x-rst",
+    "tex": "text/x-tex", "pdf": "application/pdf", "json": "application/json", "zip": "application/zip",
+    "rtf": "application/rtf", "epub": "application/epub+zip", "odt": "application/vnd.oasis.opendocument.text",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+_SHOWN_IN_PAGE = ("html", "pdf")     # what `?inline=1` may show in the browser; everything else is a download
 
 
 @router.get("/jobs/{job_id}/original")
@@ -64,3 +74,24 @@ def asset(asset_id: str, w: int | None = Query(None, ge=64, le=2000),
         small.save(out, "WEBP", quality=80)
     headers["Content-Disposition"] = f'inline; filename="{name}"'
     return Response(out.getvalue(), media_type=media_type, headers=headers)
+
+
+@router.get("/exports/{export_id}/{filename}")
+def export_file(export_id: str, filename: str, inline: bool = False, conn: sqlite3.Connection = Depends(get_conn),
+                s: Settings = Depends(get_settings)) -> FileResponse:
+    """An export, under the one name it was recorded with. A download unless
+    `?inline=1` asks for an HTML or PDF export to be shown; shown HTML is
+    sandboxed, so nothing in it can run or reach the portal."""
+    record = export.get(conn, s, export_id)
+    if record is None or record["filename"] != filename:
+        raise HTTPException(404, "No such file.")
+    path = export.file_path(s, record)
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404, "No such file.")
+    ext = filename.rsplit(".", 1)[-1]
+    shown = inline and ext in _SHOWN_IN_PAGE
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if shown and ext == "html":
+        headers["Content-Security-Policy"] = "sandbox"
+    return FileResponse(path, media_type=_EXPORT_TYPES.get(ext, "application/octet-stream"), filename=filename,
+                        content_disposition_type="inline" if shown else "attachment", headers=headers)

@@ -25,8 +25,17 @@
     {% if has_original %}<a class="button" href="/files/jobs/{{ job.job_id }}/original">Download original</a>{% endif %}
     {% if has_pdf %}<a class="button" href="/files/jobs/{{ job.job_id }}/document.pdf">Open PDF</a>{% endif %}
     {% if text_html %}<a class="button" href="/api/v1/jobs/{{ job.job_id }}/markdown">Markdown</a>{% endif %}
-    {% block export_buttons %}{% endblock %}
   </p>
+  {% if text_html %}
+  <div class="actions quick-exports">
+    <span class="muted">Export as</span>
+    {% for format, label in quick_exports %}
+    <form method="post" action="/jobs/{{ job.job_id }}/export">
+      <input type="hidden" name="format" value="{{ format }}"><button type="submit">{{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% if admin %}
   <div class="actions admin">
     <form method="post" action="/jobs/{{ job.job_id }}/reprocess"><button type="submit">Reprocess</button></form>
@@ -39,7 +48,7 @@
   {% if pages %}<a href="#pages">Pages</a>{% endif %}
   <a href="#text">Text</a>
   {% if figures %}<a href="#images">Images</a>{% endif %}
-  {% block tab_links %}{% endblock %}
+  {% if exports %}<a href="#exports">Exports</a>{% endif %}
   <a href="#original">Original</a>
   <a href="#history">History</a>
 </nav>
@@ -83,7 +92,18 @@
 </section>
 {% endif %}
 
-{% block tab_sections %}{% endblock %}
+{% if exports %}
+<section class="panel" id="exports">
+  <h2>Exports</h2>
+  <ul class="export-list">
+    {% for item in exports %}
+    <li><a href="/exports/{{ item.export_id }}">{{ item.title or item.filename }}</a> <span class="badge">{{ item.format }}</span>
+        <span class="muted"><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time> · {{ item.size_bytes | filesize }}</span>
+        <a href="{{ item.path }}">Download</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="panel" id="original">
   <h2>Original</h2>

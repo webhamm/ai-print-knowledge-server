@@ -1,31 +1,88 @@
 """Server-rendered pages."""
 from __future__ import annotations
 
+import csv
+import io
+import itertools
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
-from .. import layout, library
+from .. import export, layout, library
 from ..config import Settings
-from .deps import get_conn, get_embed, get_settings, require_admin
+from .deps import get_conn, get_embed, get_settings, require_admin, require_same_site
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 # html=False: anything that looks like HTML in a printed document is shown as text.
 _markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
+# An export's preview shows no pictures: a file handed over with publish_file could point at any address.
+_preview_markdown = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
+PREVIEW_BYTES = 200_000
+PREVIEW_ROWS = 200
+_PREVIEW_AS_TEXT = ("md", "txt", "json", "csv", "rst", "tex")
 
 
 def _when(iso: str) -> str:
     return iso[:16].replace("T", " ") + " UTC" if iso else ""
 
 
+def _filesize(size: int) -> str:
+    if size < 1024:
+        return f"{size} bytes"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.0f} KB"
+    return f"{size / (1024 * 1024):.1f} MB"
+
+
 templates.env.filters["when"] = _when
+templates.env.filters["filesize"] = _filesize
+
+
+def _export_item(conn: sqlite3.Connection, record: dict) -> dict:
+    """An export's record plus what the pages link to: its file and the prints it was made from."""
+    sources = []
+    for job_id in record["source_job_ids"]:
+        row = library.job_row(conn, job_id)
+        if row is not None:                      # a print deleted since then gets no link
+            sources.append({"job_id": job_id, "title": row["title"] or row["job_name"] or "Untitled"})
+    return {**record, "sources": sources,
+            "path": f"/files/exports/{record['export_id']}/{quote(record['filename'])}"}
+
+
+def _preview(s: Settings, record: dict) -> dict:
+    """What the export's page shows of the file. Text is shown as text; HTML and
+    PDF are shown by the browser from the download route, HTML sandboxed."""
+    try:
+        path = export.file_path(s, record)
+    except ValueError:
+        return {"kind": "missing"}
+    if not path.is_file() or path.is_symlink():
+        return {"kind": "missing"}
+    ext = record["filename"].rsplit(".", 1)[-1]
+    if ext in ("html", "pdf"):
+        return {"kind": ext}
+    if ext not in _PREVIEW_AS_TEXT:
+        return {"kind": "none"}
+    with open(path, "rb") as fh:
+        raw = fh.read(PREVIEW_BYTES + 1)
+    cut = len(raw) > PREVIEW_BYTES
+    text = raw[:PREVIEW_BYTES].decode("utf-8-sig", "replace")
+    if ext == "md":
+        return {"kind": "markdown", "html": Markup(_preview_markdown.render(text)), "cut": cut}
+    if ext == "csv":
+        try:
+            rows = list(itertools.islice(csv.reader(io.StringIO(text)), PREVIEW_ROWS + 1))
+        except csv.Error:
+            return {"kind": "text", "text": text, "cut": cut}
+        return {"kind": "table", "rows": rows[:PREVIEW_ROWS], "cut": cut or len(rows) > PREVIEW_ROWS}
+    return {"kind": "text", "text": text, "cut": cut}
 
 
 def _card(s: Settings, job: dict) -> dict:
@@ -81,6 +138,50 @@ def job_page(request: Request, job_id: str, conn: sqlite3.Connection = Depends(g
         "job": _card(s, job), "text_html": rendered, "has_pdf": library.document_pdf(s, job_id) is not None,
         "pages": pages, "figures": library.list_assets(conn, s, job_id, "figure"),
         "has_original": library.original_file(s, job_id) is not None, "admin": bool(s.portal_admin_password),
+        "exports": [_export_item(conn, record) for record in export.for_job(conn, s, job_id)],
+        "quick_exports": QUICK_EXPORTS,
+    })
+
+
+QUICK_EXPORTS = [("md", "Markdown"), ("pdf", "PDF"), ("docx", "Word"), ("zip", "Zip with pictures and original")]
+
+
+@router.post("/jobs/{job_id}/export", dependencies=[Depends(require_same_site)])
+def quick_export(job_id: str, format: str = Form(...), conn: sqlite3.Connection = Depends(get_conn),
+                 s: Settings = Depends(get_settings)) -> RedirectResponse:
+    """The whole print in another format, from a button on its page. The zip
+    carries everything: the text, every picture and the file that was sent."""
+    if library.job_row(conn, job_id) is None:
+        raise HTTPException(404, "No such print job.")
+    everything = format.strip().lower() == "zip"
+    try:
+        made = export.export_print(conn, s, job_id, format, include_assets="all" if everything else "referenced",
+                                   include_originals=everything, created_by="portal")
+    except export.ExportError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return RedirectResponse(f"/exports/{made.export_id}", status_code=303)
+
+
+@router.get("/exports", response_class=HTMLResponse)
+def exports_page(request: Request, page: int = 1, conn: sqlite3.Connection = Depends(get_conn),
+                 s: Settings = Depends(get_settings)) -> HTMLResponse:
+    per_page = 50
+    page = max(1, page)
+    listing = export.list_exports(conn, s, limit=per_page, offset=(page - 1) * per_page)
+    return templates.TemplateResponse(request, "exports.html", {
+        "exports": [_export_item(conn, record) for record in listing["exports"]], "total": listing["total"],
+        "page": page, "pages": max(1, -(-listing["total"] // per_page)),
+    })
+
+
+@router.get("/exports/{export_id}", response_class=HTMLResponse)
+def export_page(request: Request, export_id: str, conn: sqlite3.Connection = Depends(get_conn),
+                s: Settings = Depends(get_settings)) -> HTMLResponse:
+    record = export.get(conn, s, export_id)
+    if record is None:
+        raise HTTPException(404, "No such export.")
+    return templates.TemplateResponse(request, "export.html", {
+        "item": _export_item(conn, record), "preview": _preview(s, record),
     })
 
 
