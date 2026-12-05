@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import get_settings
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="printinbox", description="Print Inbox: printed documents, searchable.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -22,14 +22,21 @@ def main(argv: list[str] | None = None) -> int:
     p_submit.add_argument("--user", default="", help="who printed it")
     p_submit.add_argument("--type", dest="content_type", help="content type (default: detected)")
 
-    p_serve = sub.add_parser("serve", help="run the web portal and REST API")
+    p_serve = sub.add_parser("serve", help="run the web portal, the REST API and the MCP endpoint for Hermes")
     p_serve.add_argument("--host", default="0.0.0.0", help="address to listen on")
     p_serve.add_argument("--port", type=int, default=8630)
+    p_serve.add_argument("--mcp-port", type=int, default=8632,
+                         help="port of the MCP endpoint (/mcp); 0 turns it off. It has no password: "
+                              "publish this port on 127.0.0.1 only")
 
     sub.add_parser("reembed", help="forget every search vector and embed everything again "
                                    "(after changing EMBED_MODEL or EMBED_DIM)")
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     s = get_settings()
 
     if args.command == "worker":
@@ -63,14 +70,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "serve":
-        import uvicorn
-
-        from .api.app import create_app
-
-        uvicorn.run(create_app(s), host=args.host, port=args.port, log_level="info")
+        _serve(s, args.host, args.port, args.mcp_port)
         return 0
 
     return 2
+
+
+def _serve(s, host: str, port: int, mcp_port: int) -> None:
+    """The portal on `port` and, unless `mcp_port` is 0, the MCP endpoint on its
+    own port, in one process. When either stops, both stop."""
+    import asyncio
+
+    import uvicorn
+
+    from .api.app import create_app
+
+    apps = [(create_app(s), port)]
+    if mcp_port:
+        from . import mcp_server
+
+        apps.append((mcp_server.http_app(s), mcp_port))
+    servers = [uvicorn.Server(uvicorn.Config(app, host=host, port=at, log_level="info")) for app, at in apps]
+
+    async def run() -> None:
+        tasks = [asyncio.create_task(server.serve()) for server in servers]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for server in servers:
+            server.should_exit = True
+        await asyncio.gather(*tasks)
+
+    asyncio.run(run())
 
 
 if __name__ == "__main__":
