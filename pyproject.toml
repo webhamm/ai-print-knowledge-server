@@ -3,7 +3,40 @@ name = "printinbox"
 version = "0.1.0"
 description = "IPP virtual printer that files printed documents into a searchable library for Hermes"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic-settings",
+    "docling",
+    "pypdfium2",
+    "pillow",
+    "numpy",
+    "img2pdf",
+    "sqlite-vec",
+    "httpx",
+    "fastapi",
+    "uvicorn",
+    "jinja2",
+    "python-multipart",
+    "markdown-it-py",
+    "mcp",
+    "openpyxl",
+    "weasyprint",
+    # Docling needs these; named here only so they can be pinned to the CPU build.
+    "torch",
+    "torchvision",
+]
+
+# The default wheels bundle several GB of GPU libraries the container cannot use.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[project.scripts]
+printinbox = "printinbox.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
