@@ -1,0 +1,59 @@
+printer-more-info="https://printhost.local.:18632/"
+printer-supply-info-uri="https://printhost.local.:18632/supplies"
+printer-uri="ipp://printhost.local.:18632/ipp/print","ipps://printhost.local.:18632/ipp/print"
+Accepted connection from localhost
+localhost POST /ipp/print
+localhost Continue
+localhost Print-Job document-format="application/pdf"
+Created job file "/Users/owner/PrintInbox/spool/1-untitled.pdf", format "application/pdf".
+localhost Print-Job successful-ok
+[Job 1] Running command "/opt/print-inbox/frontend/ipp-hook.sh /Users/owner/PrintInbox/spool/1-untitled.pdf".
+localhost OK
+[Job 1] Saving print command output to "/Users/owner/PrintInbox/spool/1-untitled.prn".
+localhost Client closed connection.
+Closing connection from localhost
+[Job 1] Command "/opt/print-inbox/frontend/ipp-hook.sh" completed successfully.
+[Job 1] Processing time was 0.064 seconds.
+Accepted connection from localhost
+localhost POST /ipp/print
+localhost Continue
+localhost Print-Job document-format="image/jpeg"
+Created job file "/Users/owner/PrintInbox/spool/2-untitled.jpg", format "image/jpeg".
+localhost Print-Job successful-ok
+[Job 2] Running command "/opt/print-inbox/frontend/ipp-hook.sh /Users/owner/PrintInbox/spool/2-untitled.jpg".
+localhost OK
+[Job 2] Saving print command output to "/Users/owner/PrintInbox/spool/2-untitled.prn".
+localhost Client closed connection.
+Closing connection from localhost
+[Job 2] Command "/opt/print-inbox/frontend/ipp-hook.sh" completed successfully.
+[Job 2] Processing time was 0.109 seconds.
+Accepted connection from localhost
+localhost POST /ipp/print
+localhost Continue
+localhost Create-Job successful-ok
+localhost OK
+localhost POST /ipp/print
+localhost Continue
+localhost Send-Document document-format="application/pdf"
+Created job file "/Users/owner/PrintInbox/spool/3-untitled.pdf", format "application/pdf".
+localhost Send-Document successful-ok
+[Job 3] Running command "/opt/print-inbox/frontend/ipp-hook.sh /Users/owner/PrintInbox/spool/3-untitled.pdf".
+localhost OK
+[Job 3] Saving print command output to "/Users/owner/PrintInbox/spool/3-untitled.prn".
+localhost Client closed connection.
+Closing connection from localhost
+[Job 3] Command "/opt/print-inbox/frontend/ipp-hook.sh" completed successfully.
+[Job 3] Processing time was 0.142 seconds.
+Accepted connection from 192.168.1.50
+192.168.1.50 POST /ipp/print
+192.168.1.50 Continue
+192.168.1.50 Print-Job document-format="application/pdf"
+Created job file "/Users/owner/PrintInbox/spool/4-untitled.pdf", format "application/pdf".
+192.168.1.50 Print-Job successful-ok
+[Job 4] Running command "/opt/print-inbox/frontend/ipp-hook.sh /Users/owner/PrintInbox/spool/4-untitled.pdf".
+192.168.1.50 OK
+[Job 4] Saving print command output to "/Users/owner/PrintInbox/spool/4-untitled.prn".
+192.168.1.50 Client closed connection.
+Closing connection from 192.168.1.50
+[Job 4] Command "/opt/print-inbox/frontend/ipp-hook.sh" completed successfully.
+[Job 4] Processing time was 0.072 seconds.
