@@ -80,7 +80,7 @@ redesign. Everything behind the `inbox/` folder is identical on both.
 
 ### D3. Hand-off is a folder, and the hook is trivial
 
-The hook hard-links (falls back to copying) the spool file into
+The hook clones the spool file (copy-on-write where the filesystem offers it, a plain copy otherwise; never a hard link, which a reused spool name could rewrite) into
 `inbox/.tmp-<id>/`, writes `meta.json`, then renames the folder to
 `inbox/<id>/`. A rename is atomic, so the worker never sees half a job.
 Printing keeps working when the worker, the GPU box or the containers are
@@ -259,7 +259,7 @@ ippeveprinter --no-web-forms -v \
 ```
 
 No `-2`: the printer is one-sided, so clients never send rotated back sides.
-`-s 10,10` reports colour. No `-k`: the hook links the file, then
+`-s 10,10` reports colour. No `-k`: the hook clones the file, then
 `ippeveprinter` removes its own spool copy.
 
 ### Inference hooks
@@ -594,8 +594,8 @@ sent as JPEG, longest side at most 1568 px.
 
 ### Large jobs
 
-- The hook links instead of copying, so a 500 MB job costs no extra time at
-  print time.
+- The hook clones instead of copying on APFS and reflink filesystems, so a
+  500 MB job costs almost nothing at print time.
 - The raster decoder works a band of rows at a time and halves 600 dpi input
   to 300 dpi as it goes; one page is never fully expanded in memory.
 - Docling runs in windows of 20 pages; the portal shows "page 40 of 312".
