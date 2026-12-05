@@ -149,6 +149,8 @@ def sync_job(conn: sqlite3.Connection, s: Settings, job_id: str, manifest: dict 
                 conn.execute("UPDATE chunks SET content = ?, embed_status = 'pending' WHERE id = ?", (content, old_id))
                 conn.execute("DELETE FROM chunks_vec WHERE chunk_id = ?", (old_id,))
         keep.add(old_id)
+    if conn.execute("SELECT 1 FROM chunks WHERE job_id = ? AND embed_status = 'pending' LIMIT 1", (job_id,)).fetchone():
+        conn.execute("UPDATE jobs SET embed_status = 'pending' WHERE id = ? AND embed_status != 'pending'", (job_id,))
     for (chunk_id,) in conn.execute("SELECT id FROM chunks WHERE job_id = ? AND seq >= ?",
                                     (job_id, index.CAPTION_SEQ)).fetchall():
         if chunk_id not in keep:        # its picture is no longer described (asked to be described again)

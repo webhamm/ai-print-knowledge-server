@@ -9,9 +9,10 @@ import sqlite3
 import threading
 import time
 
-from . import captions, db, inbox, jobs, layout, pipeline
+from . import captions, db, embeddings, inbox, jobs, layout, pipeline
 from .clientmap import ClientMap
 from .config import Settings
+from .embed import EmbedClient
 from .vlm import VisionClient
 
 log = logging.getLogger(__name__)
@@ -19,18 +20,22 @@ log = logging.getLogger(__name__)
 POLL_SECONDS = 2.0
 HEARTBEAT_SECONDS = 30.0
 RETRY_DELAY_SECONDS = 60.0
+EMBED_RETRY_SECONDS = 60.0  # after the embedding model did not answer
 ALIVE_SECONDS = 10.0        # how often the worker notes that it is running (shown on the status page)
 
 
-def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None) -> None:
+def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
+        embedder: EmbedClient | None = None) -> None:
     """Poll forever; with `once`, stop when the inbox and the queue are empty
-    and no picture is due to be described.
+    and nothing is due to be embedded or described.
 
-    A waiting job always goes before a waiting picture. In `once` mode a job
-    or a picture that fails is left for the next run rather than retried
-    straight away.
+    A waiting job always goes first, then a batch of text to embed, then one
+    picture to describe. In `once` mode whatever fails is left for the next
+    run rather than retried straight away.
     """
     client = vision or VisionClient(s)
+    embed_client = embedder or EmbedClient(s)
+    embed_after = 0.0       # no embedding before this time (the model did not answer)
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     conn = db.connect(s.db_path)
     db.migrate(conn, embed_dim=s.embed_dim)
@@ -54,6 +59,11 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None) 
                 else:
                     waiting[job_id] = now + RETRY_DELAY_SECONDS
                 continue
+            if time.monotonic() >= embed_after:
+                if embed_some(conn, s, embed_client):
+                    continue
+                if embeddings.pending(conn):
+                    embed_after = float("inf") if once else time.monotonic() + EMBED_RETRY_SECONDS
             if describe_one(conn, s, client):
                 continue        # look for a new print before the next picture
             if once:
@@ -63,6 +73,20 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None) 
         conn.close()
         if vision is None:
             client.close()
+        if embedder is None:
+            embed_client.close()
+
+
+def embed_some(conn: sqlite3.Connection, s: Settings, client: EmbedClient) -> bool:
+    """Embed one batch of waiting chunks. False when nothing was embedded."""
+    try:
+        return embeddings.run_once(conn, s, client) > 0
+    except embeddings.DimensionMismatch as exc:
+        log.error("search by meaning is off: %s", exc)
+    except Exception:
+        log.exception("the embedding queue failed")
+        conn.rollback()
+    return False
 
 
 def describe_one(conn: sqlite3.Connection, s: Settings, client: VisionClient) -> bool:

@@ -6,11 +6,18 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Literal
 
+import sqlite_vec
+
 from . import layout
 from .chunk import Chunk
-from .config import Settings
+from .config import RemoteInferenceBlocked, Settings
+from .embed import EmbedClient, EmbedUnavailable
+from .embeddings import unit
 
-KEYWORD_POOL = 50
+KEYWORD_POOL = 50           # how many of the best by words go into the merge
+VECTOR_POOL = 50            # and how many of the nearest by meaning
+RRF_K = 60                  # reciprocal rank fusion: a result's score is the sum of 1 / (RRF_K + its rank) over the lists
+_SNIPPET_CHARS = 240
 CAPTION_SEQ = 100_000       # chunks numbered from here hold picture descriptions and belong to the caption queue
 _MAX_QUERY_WORDS = 32
 _FILLER = frozenset("""
@@ -55,6 +62,7 @@ def write_chunks(conn: sqlite3.Connection, job_id: str, chunks: list[Chunk]) -> 
         for kind, seq in c.linked:
             conn.execute("INSERT OR IGNORE INTO chunk_assets(chunk_id, asset_id) VALUES (?, ?)",
                          (cur.lastrowid, layout.asset_id(job_id, kind, seq)))
+    conn.execute("UPDATE jobs SET embed_status = 'pending' WHERE id = ?", (job_id,))
     conn.commit()
 
 
@@ -73,33 +81,111 @@ def search(conn: sqlite3.Connection, s: Settings | None, query: str, *, limit: i
            kinds: list[str] | None = None, date_from: str | None = None, date_to: str | None = None,
            user: str | None = None, job_ids: list[str] | None = None, include_duplicates: bool = False,
            query_vec: list[float] | None = None) -> SearchResult:
-    """Find chunks. Keyword search (BM25) when `query_vec` is None."""
+    """Find chunks by their words (BM25). With `query_vec`, also by meaning:
+    the best by words and the nearest by meaning are merged by reciprocal rank
+    fusion, so a chunk found both ways comes before one found only one way."""
+    mode = "keyword" if query_vec is None else "hybrid"
     where, args = _filters(kinds, date_from, date_to, user, job_ids, include_duplicates)
     match = fts_query(query)
-    if not match or where is None:
-        return SearchResult("keyword", [])
-    rows = conn.execute(
+    if where is None or not (match or query_vec is not None):
+        return SearchResult(mode, [])
+    limit = max(1, min(int(limit), KEYWORD_POOL))
+    by_words = _by_words(conn, match, where, args, limit if query_vec is None else KEYWORD_POOL) if match else []
+    rows = {r["chunk_id"]: r for r in by_words}
+    if query_vec is None:
+        scores = {r["chunk_id"]: -float(r["rank"]) for r in by_words}
+    else:
+        by_meaning = _by_meaning(conn, query_vec, where, args, VECTOR_POOL)
+        scores = {}
+        for ranked in ([r["chunk_id"] for r in by_words], by_meaning):
+            for rank, chunk_id in enumerate(ranked, start=1):
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (RRF_K + rank)
+        rows.update(_rows(conn, [c for c in by_meaning if c not in rows]))
+    best = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))[:limit]
+    hits = [
+        Hit(r["chunk_id"], r["job_id"], r["job_name"] or "", r["title"] or "", r["received_at"] or "",
+            r["user_name"] or "", r["page_start"] or 1, r["kind"], r["heading_path"] or "",
+            r["snippet"] or "", scores[r["chunk_id"]])
+        for r in (rows[chunk_id] for chunk_id in best)
+    ]
+    _attach_assets(conn, s, hits, {r["chunk_id"]: r["asset_id"] for r in (rows[c] for c in best)})
+    return SearchResult(mode, hits)
+
+
+def search_text(conn: sqlite3.Connection, s: Settings, client: EmbedClient | None, query: str,
+                **filters) -> SearchResult:
+    """Search the way the portal and the tools do: by words and by meaning when
+    the embedding model can be asked, by words alone (`mode == "keyword"`) when it cannot."""
+    return search(conn, s, query, query_vec=_query_vector(conn, s, client, query), **filters)
+
+
+_COLUMNS = """c.id AS chunk_id, c.job_id, j.job_name, j.title, j.received_at, j.user_name,
+               c.page_start, c.kind, c.heading_path, c.asset_id"""
+
+
+def _by_words(conn, match: str, where: str, args: list, pool: int) -> list:
+    return conn.execute(
         f"""
-        SELECT c.id AS chunk_id, c.job_id, j.job_name, j.title, j.received_at, j.user_name,
-               c.page_start, c.kind, c.heading_path, c.asset_id,
+        SELECT {_COLUMNS},
                snippet(chunks_fts, 0, '', '', ' … ', 40) AS snippet,
                bm25(chunks_fts, 1.0, 2.0, 1.5) AS rank
         FROM chunks_fts
         JOIN chunks c ON c.id = chunks_fts.rowid
         JOIN jobs j ON j.id = c.job_id
         WHERE chunks_fts MATCH ? {where}
-        ORDER BY rank LIMIT ?
+        ORDER BY rank, c.id LIMIT ?
         """,
-        (match, *args, max(1, min(int(limit), KEYWORD_POOL))),
+        (match, *args, pool),
     ).fetchall()
-    hits = [
-        Hit(r["chunk_id"], r["job_id"], r["job_name"] or "", r["title"] or "", r["received_at"] or "",
-            r["user_name"] or "", r["page_start"] or 1, r["kind"], r["heading_path"] or "",
-            r["snippet"] or "", -float(r["rank"]))
-        for r in rows
-    ]
-    _attach_assets(conn, s, hits, {r["chunk_id"]: r["asset_id"] for r in rows})
-    return SearchResult("keyword", hits)
+
+
+def _by_meaning(conn, query_vec: list[float], where: str, args: list, pool: int) -> list[int]:
+    """Ids of the chunks nearest to the query, nearest first. Every vector that
+    passes the filters is compared, so a narrow filter still gets its nearest."""
+    return [r[0] for r in conn.execute(
+        f"""
+        SELECT c.id FROM chunks_vec v
+        JOIN chunks c ON c.id = v.chunk_id
+        JOIN jobs j ON j.id = c.job_id
+        WHERE 1 = 1 {where}
+        ORDER BY vec_distance_cosine(v.embedding, ?), c.id LIMIT ?
+        """,
+        (*args, sqlite_vec.serialize_float32(unit(query_vec)), pool),
+    )]
+
+
+def _rows(conn, chunk_ids: list[int]) -> dict:
+    """Hit rows for chunks found by meaning only; the snippet is how the chunk starts."""
+    if not chunk_ids:
+        return {}
+    found = conn.execute(
+        f"""
+        SELECT {_COLUMNS},
+               substr(c.content, 1, {_SNIPPET_CHARS}) || CASE WHEN length(c.content) > {_SNIPPET_CHARS} THEN ' …' ELSE '' END
+                 AS snippet
+        FROM chunks c JOIN jobs j ON j.id = c.job_id
+        WHERE c.id IN ({','.join('?' * len(chunk_ids))})
+        """,
+        chunk_ids,
+    ).fetchall()
+    return {r["chunk_id"]: r for r in found}
+
+
+def _query_vector(conn, s: Settings, client: EmbedClient | None, query: str) -> list[float] | None:
+    """The query as a vector, or None when search has to do without: no model,
+    nothing embedded yet, vectors from another model, or the model is away."""
+    if client is None or not fts_query(query):
+        return None
+    meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'embed_%'")}
+    if meta.get("embed_model") != s.embed_model:
+        return None
+    if conn.execute("SELECT 1 FROM chunks_vec LIMIT 1").fetchone() is None:
+        return None
+    try:
+        (vector,) = client.embed([query], kind="query")
+    except (EmbedUnavailable, RemoteInferenceBlocked):
+        return None
+    return vector if len(vector) == int(meta.get("embed_dim") or 0) else None
 
 
 def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates) -> tuple[str | None, list]:

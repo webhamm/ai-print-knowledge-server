@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .. import inbox, layout, library
 from ..config import Settings
-from .deps import get_conn, get_settings, require_admin
+from .deps import get_conn, get_embed, get_settings, require_admin
 
 router = APIRouter()
 
@@ -106,9 +106,9 @@ def delete(job_id: str, conn: sqlite3.Connection = Depends(get_conn), s: Setting
 def search(q: str = "", limit: int = 8, kinds: str | None = None, date_from: str | None = None,
            date_to: str | None = None, user: str | None = None, job_ids: str | None = None,
            include_duplicates: bool = False, conn: sqlite3.Connection = Depends(get_conn),
-           s: Settings = Depends(get_settings)) -> dict:
+           s: Settings = Depends(get_settings), embed_client=Depends(get_embed)) -> dict:
     return library.search(
-        conn, s, q, limit=max(1, min(limit, 25)),
+        conn, s, q, client=embed_client, limit=max(1, min(limit, 25)),
         kinds=[k for k in kinds.split(",") if k] if kinds else None,
         job_ids=[j for j in job_ids.split(",") if j] if job_ids else None,
         date_from=date_from, date_to=date_to, user=user, include_duplicates=include_duplicates,

@@ -16,7 +16,7 @@ def offline():
     try:
         import httpx
 
-        from printinbox import vlm
+        from printinbox import embed, vlm
     except ImportError:          # the host-only front-end tests run without the package
         yield
         return
@@ -24,9 +24,10 @@ def offline():
     def refuse(request):
         raise httpx.ConnectError("the test suite does not use the network", request=request)
 
-    before, vlm.DEFAULT_TRANSPORT = vlm.DEFAULT_TRANSPORT, httpx.MockTransport(refuse)
+    before = vlm.DEFAULT_TRANSPORT, embed.DEFAULT_TRANSPORT
+    vlm.DEFAULT_TRANSPORT = embed.DEFAULT_TRANSPORT = httpx.MockTransport(refuse)
     yield
-    vlm.DEFAULT_TRANSPORT = before
+    vlm.DEFAULT_TRANSPORT, embed.DEFAULT_TRANSPORT = before
 
 
 @pytest.fixture

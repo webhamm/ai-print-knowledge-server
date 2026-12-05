@@ -26,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--host", default="0.0.0.0", help="address to listen on")
     p_serve.add_argument("--port", type=int, default=8630)
 
+    sub.add_parser("reembed", help="forget every search vector and embed everything again "
+                                   "(after changing EMBED_MODEL or EMBED_DIM)")
+
     args = parser.parse_args(argv)
     s = get_settings()
 
@@ -44,6 +47,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"file not found: {path}", file=sys.stderr)
             return 2
         print(inbox.submit(s, path, job_name=args.name, user_name=args.user, content_type=args.content_type))
+        return 0
+
+    if args.command == "reembed":
+        from . import db, embeddings
+
+        conn = db.connect(s.db_path)
+        try:
+            db.migrate(conn, embed_dim=s.embed_dim)
+            waiting = embeddings.reset(conn, s)
+        finally:
+            conn.close()
+        print(f"{waiting} chunk(s) will be embedded again with {s.embed_model} ({s.embed_dim} numbers each); "
+              "the worker does it in the background, and search matches words only until it has")
         return 0
 
     if args.command == "serve":

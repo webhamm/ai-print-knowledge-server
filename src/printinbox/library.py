@@ -196,9 +196,10 @@ def list_assets(conn: sqlite3.Connection, s: Settings, job_id: str, kind: str | 
     return [asset_dict(s, r) for r in conn.execute(sql + " ORDER BY kind, seq", args)]
 
 
-def search(conn: sqlite3.Connection, s: Settings, query: str, **filters) -> dict:
-    """`index.search` as the dictionary every caller returns."""
-    result = index.search(conn, s, query, **filters)
+def search(conn: sqlite3.Connection, s: Settings, query: str, *, client=None, **filters) -> dict:
+    """`index.search_text` as the dictionary every caller returns. `client` is
+    the embedding client; without one the search matches words only."""
+    result = index.search_text(conn, s, client, query, **filters)
     return {"mode": result.mode, "results": [dataclasses.asdict(h) for h in result.hits]}
 
 

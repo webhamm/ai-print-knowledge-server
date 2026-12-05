@@ -20,6 +20,10 @@ def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
+def get_embed(request: Request):
+    return request.app.state.embed
+
+
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
     conn = db.connect(request.app.state.settings.db_path, check_same_thread=False)
     try:

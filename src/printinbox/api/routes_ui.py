@@ -13,7 +13,7 @@ from markupsafe import Markup
 
 from .. import layout, library
 from ..config import Settings
-from .deps import get_conn, get_settings, require_admin
+from .deps import get_conn, get_embed, get_settings, require_admin
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -102,8 +102,9 @@ def delete(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
 
 @router.get("/search", response_class=HTMLResponse)
 def search_page(request: Request, q: str = "", conn: sqlite3.Connection = Depends(get_conn),
-                s: Settings = Depends(get_settings)) -> HTMLResponse:
-    result = library.search(conn, s, q, limit=25) if q.strip() else {"mode": "keyword", "results": []}
+                s: Settings = Depends(get_settings), embed_client=Depends(get_embed)) -> HTMLResponse:
+    result = (library.search(conn, s, q, client=embed_client, limit=25) if q.strip()
+              else {"mode": "keyword", "results": []})
     groups: dict[str, dict] = {}
     for hit in result["results"]:
         group = groups.setdefault(hit["job_id"], {"job_id": hit["job_id"], "title": hit["title"] or hit["job_name"],
