@@ -8,10 +8,10 @@
     <div><dt>Failed</dt><dd>{{ status.failed }}{% if status.failed %} · <a href="/?status=failed">show</a>{% endif %}</dd></div>
     <div><dt>Stored</dt><dd>{{ status.total_jobs }} print{{ "" if status.total_jobs == 1 else "s" }}</dd></div>
     <div><dt>Last print</dt><dd>{% if status.last_job_at %}<time datetime="{{ status.last_job_at }}">{{ status.last_job_at | when }}</time>{% else %}None yet{% endif %}</dd></div>
-    <div><dt>Worker</dt><dd>{% if status.worker_seen_at %}Last seen <time datetime="{{ status.worker_seen_at }}">{{ status.worker_seen_at | when }}</time>{% else %}Not seen yet{% endif %}</dd></div>
+    <div><dt>Worker</dt><dd>{% if status.worker_age_s is none %}Not seen yet{% elif status.worker_age_s < 60 %}Running · last seen {{ status.worker_age_s | ago }} ago{% else %}<b class="error">Not running</b> · last seen {{ status.worker_age_s | ago }} ago (<time datetime="{{ status.worker_seen_at }}">{{ status.worker_seen_at | when }}</time>){% endif %}</dd></div>
     <div><dt>Picture descriptions</dt><dd>{{ {true: "Working", false: "Vision model not reachable; pictures will be described when it returns", none: "Not checked yet"}[status.vision_ok] }}</dd></div>
     <div><dt>Search by meaning</dt><dd>{{ {true: "Working", false: "Embedding model not reachable; search matches words only for now", none: "Not checked yet"}[status.embeddings_ok] }}</dd></div>
-    <div><dt>Free disk space</dt><dd>{{ status.disk_free_gb }} GB{% if status.disk_free_gb < 2 %} · <b class="error">low: new prints are accepted but wait to be read</b>{% endif %}</dd></div>
+    <div><dt>Free disk space</dt><dd>{{ status.disk_free_gb }} GB{% if status.disk_low %} · <b class="error">low: new prints are accepted but wait to be read until there is room</b>{% endif %}</dd></div>
   </dl>
 </section>
 

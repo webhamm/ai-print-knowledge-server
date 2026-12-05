@@ -90,14 +90,32 @@ def job_assets(job_id: str, kind: str | None = None, conn: sqlite3.Connection = 
 @router.post("/jobs/{job_id}/reprocess", status_code=202, dependencies=[Depends(require_admin)])
 def reprocess(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
               s: Settings = Depends(get_settings)) -> dict:
-    if not library.reprocess_job(conn, s, job_id):
+    try:
+        found = library.reprocess_job(conn, s, job_id)
+    except library.Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not found:
         raise HTTPException(404, "No such print job.")
     return {"job_id": job_id, "status": "received"}
 
 
+@router.post("/jobs/{job_id}/recaption", status_code=202, dependencies=[Depends(require_admin)])
+def recaption(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
+              s: Settings = Depends(get_settings)) -> dict:
+    """Queue the pictures that were left out or given up on to be described again."""
+    queued = library.recaption_job(conn, s, job_id)
+    if queued is None:
+        raise HTTPException(404, "No such print job.")
+    return {"job_id": job_id, "queued": queued}
+
+
 @router.delete("/jobs/{job_id}", dependencies=[Depends(require_admin)])
 def delete(job_id: str, conn: sqlite3.Connection = Depends(get_conn), s: Settings = Depends(get_settings)) -> dict:
-    if not library.delete_job(conn, s, job_id):
+    try:
+        found = library.delete_job(conn, s, job_id)
+    except library.Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not found:
         raise HTTPException(404, "No such print job.")
     return {"deleted": job_id}
 

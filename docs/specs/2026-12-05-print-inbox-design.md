@@ -291,11 +291,12 @@ jobs/2026/12/<id>/
   document.pdf               normalized PDF (a hard link to original.pdf when the client sent PDF)
   document.md                structured Markdown with asset:// links
   docling.json               lossless parse result
+  parsed.json                the blocks the Markdown and the search passages are made from
   pages/p0001.webp …         150 dpi page renders
   thumbs/p0001.webp …        320 px wide
   figures/f0001.png …        embedded figures and picture regions
   tables/t0001.csv …         each table as CSV
-exports/<export_id>/<filename>
+exports/<export_id>/<filename>   plus .export.json: title, format, source jobs, what was asked
 failed/<id>/                 jobs that failed three times, with error.txt
 backups/index-YYYYMMDD.sqlite
 logs/ippeveprinter.log, worker.log

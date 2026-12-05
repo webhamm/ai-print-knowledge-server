@@ -93,6 +93,7 @@ class ParsedDoc:
     title: str
     note: str = ""           # why the fallback was used, when it was
     layer_chars: dict[int, int] = field(default_factory=dict)   # text-layer characters per page, before OCR
+    text_only_from: int | None = None   # first page over MAX_PAGES: from here on, plain text only
 
 
 def parse_pdf(pdf: Path, out_dir: Path, *, job_name: str, force_ocr: bool, s: Settings,
@@ -200,11 +201,7 @@ def _scan_pages(pdf: Path, keep_text: bool = False) -> list[_PageScan]:
             page = doc[index]
             try:
                 width, height = page.get_size()
-                textpage = page.get_textpage()
-                try:
-                    text = textpage.get_text_bounded().replace("\r\n", "\n").replace("\r", "\n").strip()
-                finally:
-                    textpage.close()
+                text = _page_text(page)
                 bitmap = page.render(scale=200.0 / max(width, 1.0), grayscale=True)
                 try:
                     ink = float((bitmap.to_numpy() < _INK_LEVEL).mean())
@@ -214,6 +211,30 @@ def _scan_pages(pdf: Path, keep_text: bool = False) -> list[_PageScan]:
                 page.close()
             pages.append(_PageScan(index + 1, width, height, len(text), ink, text if keep_text else ""))
         return pages
+    finally:
+        doc.close()
+
+
+def _page_text(page) -> str:
+    textpage = page.get_textpage()
+    try:
+        return textpage.get_text_bounded().replace("\r\n", "\n").replace("\r", "\n").strip()
+    finally:
+        textpage.close()
+
+
+def _plain_text(pdf: Path, first: int, last: int) -> dict[int, str]:
+    """The text layer of pages first..last (1-based, inclusive), as it is."""
+    doc = _open(pdf)
+    try:
+        texts = {}
+        for page_no in range(first, last + 1):
+            page = doc[page_no - 1]
+            try:
+                texts[page_no] = _page_text(page)
+            finally:
+                page.close()
+        return texts
     finally:
         doc.close()
 
@@ -259,6 +280,7 @@ def _convert_window(pdf: Path, first: int, last: int, *, langs: tuple[str, ...],
 def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_name: str, force_ocr: bool,
                         s: Settings, progress: Callable[[int, int], None] | None) -> ParsedDoc:
     total = len(scan)
+    limit = min(total, max(0, s.max_pages))     # layout reading stops here; later pages get their plain text
     langs = tuple(x for x in re.split(r"[+,\s]+", s.ocr_langs) if x) or ("eng",)
     sizes = {p.page_no: (p.width, p.height) for p in scan}
     blocks: list[Block] = []
@@ -269,7 +291,7 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
     started = time.monotonic()
     # A page is read with full-page text recognition when the whole job is
     # pictures, or when it has almost no text layer and is not blank.
-    needs_ocr = [force_ocr or (p.layer_chars < MIN_TEXT_CHARS and p.ink > BLANK_INK) for p in scan]
+    needs_ocr = [force_ocr or (p.layer_chars < MIN_TEXT_CHARS and p.ink > BLANK_INK) for p in scan[:limit]]
     try:
         with open(tmp_json, "w") as fh:
             fh.write('{"schema": "printinbox/docling-windows/1", "windows": [')
@@ -292,6 +314,11 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
             path.unlink(missing_ok=True)
         raise
 
+    if total > limit:
+        blocks += [Block("text", 0, text, page_no, None)
+                   for page_no, text in _plain_text(pdf, limit + 1, total).items() if text]
+        if progress:
+            progress(total, total)
     coverage: dict[int, float] = {}
     for f in figures:
         coverage[f.page_no] = coverage.get(f.page_no, 0.0) + _area(f.bbox)
@@ -308,7 +335,8 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
     ]
     markdown = blocks_to_markdown(blocks)
     return ParsedDoc(markdown, blocks, pages, figures, tables, "docling", derive_title(job_name, markdown),
-                     layer_chars={p.page_no: p.layer_chars for p in scan})
+                     layer_chars={p.page_no: p.layer_chars for p in scan},
+                     text_only_from=limit + 1 if total > limit else None)
 
 
 def _windows(needs_ocr: list[bool]) -> list[tuple[int, int, bool]]:

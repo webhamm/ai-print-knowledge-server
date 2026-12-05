@@ -28,6 +28,12 @@ def _stale_before() -> str:
     return (datetime.now(timezone.utc) - STALE_AFTER).strftime(_TIME)
 
 
+def is_locked(row) -> bool:
+    """Whether a worker holds this job right now. A lock nobody refreshed for
+    STALE_AFTER belongs to a worker that is gone and no longer counts."""
+    return bool(row["locked_by"]) and (row["locked_at"] or "") >= _stale_before()
+
+
 def claim(conn: sqlite3.Connection, worker_id: str, statuses: tuple[str, ...],
           exclude: Iterable[str] = ()) -> str | None:
     """Lock the oldest free job in one of `statuses` for `worker_id`, or return None.

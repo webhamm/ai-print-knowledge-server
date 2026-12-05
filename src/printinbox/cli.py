@@ -32,6 +32,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("reembed", help="forget every search vector and embed everything again "
                                    "(after changing EMBED_MODEL or EMBED_DIM)")
 
+    p_reindex = sub.add_parser("reindex", help="build the index again from the job folders, for example after "
+                                               "the index was lost (stop the worker first)")
+    p_reindex.add_argument("--force", action="store_true", help="do it even if the worker seems to be running")
+
+    sub.add_parser("backup", help="copy the index to backups/index-YYYYMMDD.sqlite now; the newest 14 are kept "
+                                  "(the worker does this every night at 03:30)")
+
+    p_status = sub.add_parser("status", help="what is waiting, what failed, and whether the models answer")
+    p_status.add_argument("--json", action="store_true", help="print the same as JSON")
+
     return parser
 
 
@@ -73,7 +83,72 @@ def main(argv: list[str] | None = None) -> int:
         _serve(s, args.host, args.port, args.mcp_port)
         return 0
 
+    if args.command == "reindex":
+        from . import ops
+
+        try:
+            done = ops.reindex(s, force=args.force)
+        except ops.WorkerRunning as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        left_out = f" {done['skipped']} job folder(s) could not be read and were left out." if done["skipped"] else ""
+        print(f"Index rebuilt: {_count(done['jobs'], 'print')}, {_count(done['chunks'], 'passage')}, "
+              f"{_count(done['assets'], 'picture and file')}, {_count(done['exports'], 'export')}.{left_out} "
+              "Search by words works now; search by meaning returns as the worker embeds the text again.")
+        return 0
+
+    if args.command == "backup":
+        from . import ops
+
+        try:
+            print(f"Backed up the index to {ops.backup(s)}")
+        except OSError as exc:
+            print(f"The backup failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.command == "status":
+        import json
+
+        from . import db, library
+
+        conn = db.connect(s.db_path)
+        try:
+            db.migrate(conn, embed_dim=s.embed_dim)
+            status = library.status(conn, s)
+        finally:
+            conn.close()
+        print(json.dumps(status, indent=2) if args.json else _status_text(status))
+        return 0
+
     return 2
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _status_text(status: dict) -> str:
+    from .library import ago_text
+
+    models = {True: "working", False: "not reachable", None: "not checked yet"}
+    if status["worker_age_s"] is None:
+        seen = "not seen yet"
+    else:
+        running = "running" if status["worker_age_s"] < 60 else "not running"
+        seen = f"{running}, last seen {ago_text(status['worker_age_s'])} ago"
+    reading = f" ({status['processing']} being read now)" if status["processing"] else ""
+    low = " (low: prints are accepted but wait to be read)" if status["disk_low"] else ""
+    return "\n".join([
+        f"Waiting:              {_count(status['queue_depth'], 'job')}{reading}",
+        f"Failed:               {status['failed']}",
+        f"Stored:               {_count(status['total_jobs'], 'print')}",
+        f"Last print:           {status['last_job_at'] or 'none yet'}",
+        f"Worker:               {seen}",
+        f"Picture descriptions: {models[status['vision_ok']]}",
+        f"Search by meaning:    {models[status['embeddings_ok']]}",
+        f"Free disk space:      {status['disk_free_gb']} GB{low}",
+    ])
 
 
 def _serve(s, host: str, port: int, mcp_port: int) -> None:

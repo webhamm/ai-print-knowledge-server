@@ -43,6 +43,7 @@ def _filesize(size: int) -> str:
 
 templates.env.filters["when"] = _when
 templates.env.filters["filesize"] = _filesize
+templates.env.filters["ago"] = library.ago_text
 
 
 def _export_item(conn: sqlite3.Connection, record: dict) -> dict:
@@ -139,7 +140,7 @@ def job_page(request: Request, job_id: str, conn: sqlite3.Connection = Depends(g
         "pages": pages, "figures": library.list_assets(conn, s, job_id, "figure"),
         "has_original": library.original_file(s, job_id) is not None, "admin": bool(s.portal_admin_password),
         "exports": [_export_item(conn, record) for record in export.for_job(conn, s, job_id)],
-        "quick_exports": QUICK_EXPORTS,
+        "quick_exports": QUICK_EXPORTS, "undescribed": library.recaption_count(conn, job_id),
     })
 
 
@@ -188,7 +189,19 @@ def export_page(request: Request, export_id: str, conn: sqlite3.Connection = Dep
 @router.post("/jobs/{job_id}/reprocess", dependencies=[Depends(require_admin)])
 def reprocess(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
               s: Settings = Depends(get_settings)) -> RedirectResponse:
-    if not library.reprocess_job(conn, s, job_id):
+    try:
+        found = library.reprocess_job(conn, s, job_id)
+    except library.Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not found:
+        raise HTTPException(404, "No such print job.")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/recaption", dependencies=[Depends(require_admin)])
+def recaption(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
+              s: Settings = Depends(get_settings)) -> RedirectResponse:
+    if library.recaption_job(conn, s, job_id) is None:
         raise HTTPException(404, "No such print job.")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
@@ -196,7 +209,11 @@ def reprocess(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
 @router.post("/jobs/{job_id}/delete", dependencies=[Depends(require_admin)])
 def delete(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
            s: Settings = Depends(get_settings)) -> RedirectResponse:
-    if not library.delete_job(conn, s, job_id):
+    try:
+        found = library.delete_job(conn, s, job_id)
+    except library.Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not found:
         raise HTTPException(404, "No such print job.")
     return RedirectResponse("/", status_code=303)
 

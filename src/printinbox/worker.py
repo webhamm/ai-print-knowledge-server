@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 
-from . import captions, db, embeddings, inbox, jobs, layout, pipeline
+from . import captions, db, embeddings, inbox, jobs, layout, ops, pipeline
 from .clientmap import ClientMap
 from .config import Settings
 from .embed import EmbedClient
@@ -22,6 +22,8 @@ HEARTBEAT_SECONDS = 30.0
 RETRY_DELAY_SECONDS = 60.0
 EMBED_RETRY_SECONDS = 60.0  # after the embedding model did not answer
 ALIVE_SECONDS = 10.0        # how often the worker notes that it is running (shown on the status page)
+BACKUP_CHECK_SECONDS = 60.0     # how often to look whether the day's backup is due
+BACKUP_RETRY_SECONDS = 3600.0   # after a backup that failed
 
 
 def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
@@ -32,6 +34,11 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
     A waiting job always goes first, then a batch of text to embed, then one
     picture to describe. In `once` mode whatever fails is left for the next
     run rather than retried straight away.
+
+    While less than 2 GB is free on the library's disk, prints are still taken
+    in (so they show on the portal) but nothing is read, embedded or described.
+    Once a day, at 03:30 local time or as soon after as the worker runs, the
+    index is copied to backups/ (not in `once` mode).
     """
     client = vision or VisionClient(s)
     embed_client = embedder or EmbedClient(s)
@@ -41,15 +48,40 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
     db.migrate(conn, embed_dim=s.embed_dim)
     clients = ClientMap(layout.logs_dir(s) / "ippeveprinter.log", layout.logs_dir(s) / "clientmap.json")
     waiting: dict[str, float] = {}      # job id → earliest time for its next try
-    seen_at = 0.0
+    backup_check = 0.0                  # no look at the backup before this time
+    was_low = False
+    stop = threading.Event()
+    alive = None
     try:
+        _stamp(conn)
+        if not once:
+            # Its own thread: reading a long document must not make the worker look stopped.
+            alive = threading.Thread(target=_alive, args=(s, stop), daemon=True)
+            alive.start()
         while True:
-            if time.monotonic() - seen_at >= ALIVE_SECONDS or not seen_at:
-                conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('worker_seen_at', ?)", (jobs.now_iso(),))
-                conn.commit()
-                seen_at = time.monotonic()
+            low = ops.disk_low(s)
+            if low != was_low:
+                if low:
+                    log.warning("less than 2 GB of free space: prints are taken in but wait to be read")
+                else:
+                    log.info("there is free space again: reading carries on")
+                was_low = low
             intake_all(conn, s, clients)
             jobs.fail_exhausted(conn, s)
+            if low:
+                if once:
+                    return
+                time.sleep(POLL_SECONDS)
+                continue
+            if not once and time.monotonic() >= backup_check:
+                backup_check = time.monotonic() + BACKUP_CHECK_SECONDS
+                try:
+                    made = ops.backup_if_due(s)
+                    if made:
+                        log.info("backed up the index to %s", made)
+                except Exception:
+                    log.exception("the backup of the index failed; trying again in an hour")
+                    backup_check = time.monotonic() + BACKUP_RETRY_SECONDS
             now = time.monotonic()
             exclude = [job_id for job_id, until in waiting.items() if once or until > now]
             job_id = jobs.claim(conn, worker_id, jobs.WORKABLE, exclude=exclude)
@@ -70,11 +102,34 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
                 return
             time.sleep(POLL_SECONDS)
     finally:
+        stop.set()
+        if alive is not None:
+            alive.join(timeout=5)
         conn.close()
         if vision is None:
             client.close()
         if embedder is None:
             embed_client.close()
+
+
+def _stamp(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('worker_seen_at', ?)", (jobs.now_iso(),))
+    conn.commit()
+
+
+def _alive(s: Settings, stop: threading.Event) -> None:
+    """Note every ALIVE_SECONDS that the worker is running, until `stop` is set."""
+    conn = None
+    try:
+        while not stop.wait(ALIVE_SECONDS):
+            try:
+                conn = conn or db.connect(s.db_path)
+                _stamp(conn)
+            except sqlite3.Error as exc:
+                log.warning("could not note that the worker is running: %s", exc)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def embed_some(conn: sqlite3.Connection, s: Settings, client: EmbedClient) -> bool:

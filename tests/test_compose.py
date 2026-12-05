@@ -10,7 +10,7 @@ from printinbox.config import Settings
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 # Read by the host scripts (run-ipp.sh), not by the Python settings.
-HOST_ONLY = {"PRINTINBOX_FORMATS", "PRINTINBOX_MDNS"}
+HOST_ONLY = {"PRINTINBOX_FORMATS", "PRINTINBOX_MDNS", "TZ"}
 
 
 def _compose() -> dict:
@@ -126,3 +126,10 @@ def test_stack_agent_template():
     assert agent["RunAtLoad"] is True
     assert not agent.get("KeepAlive", False), "it starts the containers once; podman restarts them"
     assert "/opt/homebrew/bin" in agent["EnvironmentVariables"]["PATH"]
+
+
+def test_time_zone_reaches_the_containers():
+    # The nightly backup runs at 03:30 local time; a container's clock is UTC unless told otherwise.
+    for name in ("api", "worker"):
+        assert _compose()["services"][name]["environment"]["TZ"] == "${TZ:-UTC}", name
+    assert "TZ" in _env_example_keys()

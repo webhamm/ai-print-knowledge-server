@@ -6,9 +6,10 @@ import dataclasses
 import re
 import shutil
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import index, inbox, jobs, layout
+from . import captions, index, inbox, jobs, layout, ops
 from .config import Settings
 from .parse import derive_title
 
@@ -23,6 +24,9 @@ STATUS_LABELS = {
     "failed": "Failed",
 }
 _ORIGINAL_RE = re.compile(r"^original\.[a-z0-9]{1,8}$")
+# What job.json says about a print's reading; forgotten when it is read again.
+_DERIVED_KEYS = ("progress", "error", "title", "parse_engine", "ocr_used", "page_count", "raster_origin",
+                 "pages_text_only_from")
 _ASSET_LINK_RE = re.compile(r"asset://(\d{8}T\d{6}Z-[0-9a-f]{8}-[a-z]\d{4})")
 _MIME = {"pdf": "application/pdf", "urf": "image/urf", "pwg": "image/pwg-raster", "jpg": "image/jpeg"}
 
@@ -209,10 +213,7 @@ def status(conn: sqlite3.Connection, s: Settings) -> dict:
     processing = conn.execute(
         f"SELECT count(*) FROM jobs WHERE status IN ({marks}) AND locked_by IS NOT NULL", UNFINISHED).fetchone()[0]
     meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
-    try:
-        free = shutil.disk_usage(s.data_dir if s.data_dir.exists() else s.data_dir.parent).free
-    except OSError:
-        free = 0
+    free = ops.free_bytes(s)
 
     def flag(key: str) -> bool | None:
         return None if key not in meta else meta[key] == "1"
@@ -226,14 +227,46 @@ def status(conn: sqlite3.Connection, s: Settings) -> dict:
         "vision_ok": flag("vision_ok"),
         "embeddings_ok": flag("embeddings_ok"),
         "disk_free_gb": round(free / 2**30, 1),
+        "disk_low": free < ops.LOW_DISK_BYTES,      # the worker waits until there is room again
         "worker_seen_at": meta.get("worker_seen_at"),
+        "worker_age_s": _age_s(meta.get("worker_seen_at")),
     }
 
 
+def _age_s(stamp: str | None) -> int | None:
+    """Seconds since a stored UTC time, or None when there is none."""
+    try:
+        then = datetime.strptime(stamp or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return max(0, int((datetime.now(timezone.utc) - then).total_seconds()))
+
+
+def ago_text(seconds: int) -> str:
+    """'5 seconds', '3 minutes', '2 hours', '4 days'."""
+    for size, name in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            n = seconds // size
+            return f"{n} {name}{'' if n == 1 else 's'}"
+    return f"{seconds} second{'' if seconds == 1 else 's'}"
+
+
+class Busy(Exception):
+    """The worker is reading this print right now."""
+
+
+def _not_being_read(row: sqlite3.Row) -> None:
+    if jobs.is_locked(row):
+        raise Busy("This print is being read right now. Try again when it has finished.")
+
+
 def delete_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
-    """Remove a job: its rows (chunks, assets, events, vectors) and its folder."""
-    if job_row(conn, job_id) is None:
+    """Remove a job: its rows (chunks, assets, events, vectors) and its folder.
+    Exports made from it are files of their own and stay. Raises Busy while the worker reads it."""
+    row = job_row(conn, job_id)
+    if row is None:
         return False
+    _not_being_read(row)
     conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
     conn.commit()
     shutil.rmtree(layout.job_dir(s, job_id), ignore_errors=True)
@@ -242,18 +275,61 @@ def delete_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
 
 
 def reprocess_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
-    """Forget every stage's result and queue the job again from its original file."""
-    if job_row(conn, job_id) is None:
+    """Forget everything that was made from the print and queue it again from
+    its original file. Raises Busy while the worker reads it.
+
+    Only the original and job.json stay. The picture descriptions stay in
+    job.json too: a picture that comes out the same is not described again.
+    """
+    row = job_row(conn, job_id)
+    if row is None:
         return False
+    _not_being_read(row)
     job_dir = layout.job_dir(s, job_id)
     manifest = _manifest(s, job_id)
+    if job_dir.is_dir():
+        for path in job_dir.iterdir():
+            if path.name == "job.json" or _ORIGINAL_RE.match(path.name):
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
     if manifest:
         manifest["stages"] = {}
-        manifest.pop("progress", None)
-        manifest.pop("error", None)
+        for key in _DERIVED_KEYS:
+            manifest.pop(key, None)
         jobs.write_manifest(job_dir, manifest)
+    conn.execute("DELETE FROM chunks WHERE job_id = ?", (job_id,))
+    conn.execute("DELETE FROM assets WHERE job_id = ?", (job_id,))
+    conn.execute("UPDATE jobs SET title = NULL, page_count = NULL, parse_engine = NULL, ocr_used = 0,"
+                 " caption_status = 'none', embed_status = 'pending' WHERE id = ?", (job_id,))
     jobs.retry(conn, s, job_id)
     return True
+
+
+def recaption_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> int | None:
+    """Give the pictures that were left out (more than the limit per print) or
+    given up on another turn with the vision model. Returns how many, or None
+    for an unknown job."""
+    if job_row(conn, job_id) is None:
+        return None
+    queued = conn.execute(
+        "UPDATE assets SET caption_status = 'pending', caption_attempts = 0, caption_next_at = NULL,"
+        " caption_error = NULL WHERE job_id = ? AND kind IN ('figure', 'page')"
+        " AND caption_status IN ('skipped', 'failed')", (job_id,)).rowcount
+    conn.commit()
+    if queued:
+        captions.sync_job(conn, s, job_id)
+        jobs.add_event(conn, job_id, "caption", "info",
+                       f"{queued} picture{'' if queued == 1 else 's'} queued to be described again")
+    return queued
+
+
+def recaption_count(conn: sqlite3.Connection, job_id: str) -> int:
+    """How many of the job's pictures `recaption_job` would queue."""
+    return conn.execute("SELECT count(*) FROM assets WHERE job_id = ? AND kind IN ('figure', 'page')"
+                        " AND caption_status IN ('skipped', 'failed')", (job_id,)).fetchone()[0]
 
 
 def _manifest(s: Settings, job_id: str) -> dict:

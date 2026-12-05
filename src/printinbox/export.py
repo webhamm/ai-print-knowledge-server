@@ -37,6 +37,7 @@ from urllib.parse import quote
 from PIL import Image
 
 from . import assets, layout, library
+from .ops import EXPORT_NOTE as NOTE_NAME
 from .config import Settings
 
 SUPPORTED_FORMATS = ("md", "html", "pdf", "docx", "txt", "csv", "xlsx", "json", "zip",
@@ -576,10 +577,15 @@ def _store(conn, s: Settings, made: Path, filename: str, title: str, fmt: str, s
         tmp = folder / f".{filename}.tmp"
         shutil.copyfile(made, tmp)
         os.replace(tmp, folder / filename)
+        created = _now()
+        # The files are the truth: this note is what `printinbox reindex` reads to list the export again.
+        (folder / NOTE_NAME).write_text(json.dumps({
+            "id": export_id, "created_at": created, "title": title, "format": fmt, "filename": filename,
+            "source_job_ids": sources, "request": request, "created_by": created_by}, indent=2) + "\n")
         conn.execute(
             "INSERT INTO exports(id, created_at, title, format, filename, path, size_bytes, sha256, source_job_ids,"
             " request, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (export_id, _now(), title, fmt, filename, f"exports/{export_id}/{filename}", size, digest.hexdigest(),
+            (export_id, created, title, fmt, filename, f"exports/{export_id}/{filename}", size, digest.hexdigest(),
              json.dumps(sources), request, created_by))
         conn.commit()
     except BaseException:

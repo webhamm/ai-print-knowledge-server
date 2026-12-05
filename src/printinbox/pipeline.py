@@ -32,6 +32,10 @@ _ASSET_KINDS = ("page", "thumb", "figure", "table")
 TRANSCRIBE_MAX_PAGES = 10       # unread pages given to the vision model while the job is processed
 
 
+class TooLarge(Exception):
+    """The printed file is over MAX_JOB_BYTES."""
+
+
 def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: VisionClient | None = None) -> None:
     """Run every stage that still needs running, then release the job as ready (or failed).
 
@@ -44,6 +48,7 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: Visi
     manifest = jobs.read_manifest(job_dir)
     manifest.setdefault("stages", {})
     try:
+        _check_size(job, s)
         _normalize(conn, job, job_dir, manifest)
         parsed = _parse(conn, s, job, job_dir, manifest)
         _render(conn, job_id, job_dir, manifest, parsed)
@@ -51,7 +56,7 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: Visi
         captions.select_targets(conn, job_id, parsed)
         _index(conn, job_id, job_dir, manifest, parsed)
         captions.sync_job(conn, s, job_id, manifest)
-    except (ParseError, normalize.UnsupportedFormat, normalize.RasterError) as exc:
+    except (ParseError, TooLarge, normalize.UnsupportedFormat, normalize.RasterError) as exc:
         # Nothing a retry could fix: say why and keep the original for download.
         manifest["error"] = str(exc)
         manifest.pop("progress", None)
@@ -62,6 +67,17 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: Visi
     manifest.pop("error", None)
     jobs.write_manifest(job_dir, manifest)
     jobs.release(conn, job_id, "ready" if manifest.get("parse_engine") == "docling" else "ready_degraded")
+
+
+def _check_size(job, s: Settings) -> None:
+    size = job["size_bytes"] or 0
+    if size > s.max_job_bytes:
+        raise TooLarge(f"This print is {_size(size)}, over the limit of {_size(s.max_job_bytes)} (MAX_JOB_BYTES). "
+                       "It was not read. The original file is kept and can be downloaded.")
+
+
+def _size(count: int) -> str:
+    return f"{count / 2**20:.0f} MB" if count >= 2**20 else f"{count} bytes"
 
 
 def load_parsed(job_dir: Path) -> ParsedDoc:
@@ -81,6 +97,7 @@ def load_parsed(job_dir: Path) -> ParsedDoc:
         title=data["title"],
         note=data.get("note", ""),
         layer_chars={int(k): v for k, v in data.get("layer_chars", {}).items()},
+        text_only_from=data.get("text_only_from"),
     )
 
 
@@ -139,8 +156,17 @@ def _parse(conn, s: Settings, job, job_dir: Path, manifest: dict) -> ParsedDoc:
     conn.commit()
     manifest.update(title=parsed.title, parse_engine=parsed.engine, ocr_used=ocr_used, page_count=len(parsed.pages))
     manifest.pop("progress", None)
+    manifest.pop("pages_text_only_from", None)
+    if parsed.text_only_from:
+        manifest["pages_text_only_from"] = parsed.text_only_from
     _mark(manifest, job_dir, "parse", engine=parsed.engine, **({"reused_from": reused} if reused else {}))
     jobs.add_event(conn, job["id"], "parse", level, message)
+    if parsed.text_only_from:
+        first, last = parsed.text_only_from, len(parsed.pages)
+        which = f"Pages {first} to {last} are" if last > first else f"Page {first} is"
+        jobs.add_event(conn, job["id"], "parse", "warning",
+                       f"{which} over the limit of {s.max_pages} pages (MAX_PAGES): the text was taken as it is, "
+                       "without layout, tables or text recognition")
     return parsed
 
 
@@ -275,6 +301,7 @@ def _save_parsed(job_dir: Path, parsed: ParsedDoc, job_id: str) -> None:
                      "path": str(f.path.relative_to(job_dir)), "width": f.width, "height": f.height, "text": f.text}
                     for f in parsed.figures],
         "layer_chars": parsed.layer_chars,
+        "text_only_from": parsed.text_only_from,
     }
     _write_atomic(job_dir / "parsed.json", json.dumps(data))
     _write_atomic(job_dir / "document.md", link_assets(parsed.markdown, parsed.figures, job_id))

@@ -31,6 +31,8 @@ x-environment: &environment
   OCR_LANGS: ${OCR_LANGS:-eng}
   MAX_JOB_BYTES: ${MAX_JOB_BYTES:-524288000}
   MAX_PAGES: ${MAX_PAGES:-1000}
+  # The clock the nightly backup (03:30) goes by.
+  TZ: ${TZ:-UTC}
 
 services:
   worker:

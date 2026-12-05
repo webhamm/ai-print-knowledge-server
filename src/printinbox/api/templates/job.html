@@ -39,6 +39,9 @@
   {% if admin %}
   <div class="actions admin">
     <form method="post" action="/jobs/{{ job.job_id }}/reprocess"><button type="submit">Reprocess</button></form>
+    {% if undescribed %}
+    <form method="post" action="/jobs/{{ job.job_id }}/recaption"><button type="submit">Describe the {{ undescribed }} picture{{ "" if undescribed == 1 else "s" }} left out</button></form>
+    {% endif %}
     <form method="post" action="/jobs/{{ job.job_id }}/delete" data-confirm="Delete this print and everything made from it?"><button type="submit" class="danger">Delete</button></form>
   </div>
   {% endif %}

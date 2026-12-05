@@ -50,6 +50,8 @@ packages = ["src/printinbox"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The load tests take many minutes; ask for them with `-m slow`.
+addopts = "-m 'not slow'"
 filterwarnings = [
     # Raised inside Docling about its own option names; nothing here sets them.
     "ignore:.*force_full_page_ocr.*:DeprecationWarning",
