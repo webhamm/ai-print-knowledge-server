@@ -263,6 +263,30 @@ def test_backup_is_readable_and_pruned(lib):
     assert names == [f"index-202612{day:02d}.sqlite" for day in range(2, 16)] + ["notes.txt"]
 
 
+def test_backup_is_built_beside_the_index_and_only_then_put_in_the_shared_folder(lib, monkeypatch):
+    # The backups folder is shared from the Mac into the container, where SQLite's
+    # file locking is not dependable; SQLite must only ever write beside the index.
+    folder = layout.backups_dir(lib.s)
+    opened, real = [], sqlite3.connect
+
+    def watched(path, *args, **kwargs):
+        opened.append(Path(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", watched)
+    made = ops.backup(lib.s, today=date(2026, 12, 1))
+    monkeypatch.undo()
+    assert opened and [p for p in opened if folder in p.parents] == []
+    assert sorted(p.name for p in folder.iterdir()) == ["index-20261201.sqlite"]
+    assert not [p.name for p in lib.s.db_path.parent.iterdir() if "backup" in p.name], "nothing is left beside the index"
+    copy = sqlite3.connect(made)
+    try:
+        assert copy.execute("SELECT count(*) FROM jobs").fetchone()[0] == 3
+        assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        copy.close()
+
+
 def test_backup_on_the_same_day_replaces_that_day(lib):
     first = ops.backup(lib.s, today=date(2026, 12, 1))
     conn = lib.open()

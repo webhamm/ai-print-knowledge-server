@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import sqlite3
 from typing import Iterator
 from urllib.parse import urlsplit
@@ -30,6 +31,36 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
         yield conn
     finally:
         conn.close()
+
+
+# Endings a name on a home or office network has. A name on the public internet never has one.
+_LOCAL_ENDINGS = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".home", ".localdomain", ".fritz.box")
+
+
+def host_allowed(host: str, s: Settings) -> bool:
+    """Whether the name a browser used for the portal is one this machine goes by.
+
+    Without this check a website can point a name of its own at this machine's
+    address and read the portal through the browser of anyone who visits it.
+    An address in numbers, a name with no dot, a name with a local ending and
+    the host of PORTAL_BASE_URL are answered; every other name is not.
+    """
+    if not host:
+        return True
+    try:
+        name = (urlsplit(f"//{host}").hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    if not name:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    if "." not in name or name.endswith(_LOCAL_ENDINGS):
+        return True
+    return name == (urlsplit(s.portal_base_url).hostname or "").lower()
 
 
 def _same(given: str, expected: str) -> bool:

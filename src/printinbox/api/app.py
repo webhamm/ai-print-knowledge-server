@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -11,7 +11,7 @@ from .. import db
 from ..config import Settings
 from ..embed import EmbedClient
 from . import routes_exports, routes_files, routes_jobs, routes_ui
-from .deps import require_view
+from .deps import host_allowed, require_view
 
 _HERE = Path(__file__).parent
 
@@ -26,6 +26,15 @@ def create_app(s: Settings, embed_client: EmbedClient | None = None) -> FastAPI:
     app = FastAPI(title="Print Inbox", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
     app.state.embed = embed_client or EmbedClient(s)     # search asks it for the query's vector
+
+    @app.middleware("http")
+    async def only_this_machines_names(request: Request, call_next):
+        host = request.headers.get("host", "")
+        if not host_allowed(host, s):
+            return PlainTextResponse(
+                f"Print Inbox does not answer to the name {host!r}. If this is the right address for it, "
+                "set PORTAL_BASE_URL to that address in .env and restart.\n", status_code=421)
+        return await call_next(request)
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
@@ -62,21 +63,27 @@ def backup(s: Settings, *, today: date | None = None) -> Path:
     folder = layout.backups_dir(s)
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"index-{today or datetime.now().date():%Y%m%d}.sqlite"
-    tmp = folder / f".{target.name}.{os.getpid()}.tmp"
-    tmp.unlink(missing_ok=True)
-    source = db.connect(s.db_path)
+    # SQLite writes the copy beside the index, where file locking can be relied
+    # on; the backups folder may be shared from another system and only ever
+    # receives a finished file, by copy and rename.
+    mark = secrets.token_hex(4)
+    work = s.db_path.with_name(f".backup-{mark}.sqlite")
+    tmp = folder / f".{target.name}.{mark}.tmp"
     try:
-        copy = sqlite3.connect(tmp)
+        source = db.connect(s.db_path)
         try:
-            source.backup(copy)
-            # One plain file: safe to keep on a shared folder and to open with any SQLite.
-            copy.execute("PRAGMA journal_mode = DELETE")
+            copy = sqlite3.connect(work)
+            try:
+                source.backup(copy)
+                copy.execute("PRAGMA journal_mode = DELETE")    # one plain file, readable by any SQLite
+            finally:
+                copy.close()
         finally:
-            copy.close()
+            source.close()
+        shutil.copyfile(work, tmp)
         os.replace(tmp, target)
     finally:
-        source.close()
-        for leftover in folder.glob(f"{tmp.name}*"):
+        for leftover in (*work.parent.glob(f"{work.name}*"), tmp):
             leftover.unlink(missing_ok=True)
     kept = sorted(p for p in folder.iterdir() if _BACKUP_RE.match(p.name))
     for old in kept[:-KEEP_BACKUPS]:

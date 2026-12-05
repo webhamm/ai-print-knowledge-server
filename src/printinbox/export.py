@@ -53,10 +53,27 @@ _WRITER = {"txt": "plain"}
 _LOOSE = ("md", "rst", "latex")                          # text formats whose pictures are files beside them
 _NEEDS_CONTENT = ("md", "html", "pdf", "docx", "txt", "zip", "odt", "epub", "rtf", "rst", "latex", "pptx")
 _READER = "gfm"                                          # GitHub Markdown
-# HTML (or TeX) written into the Markdown is shown as text, never passed into the file as markup.
-# pandoc's GitHub reader cannot be told to do that itself, so a filter does it.
-_RAW_AS_TEXT = ("function RawBlock(el) return pandoc.Para({pandoc.Str(el.text)}) end\n"
-                "function RawInline(el) return pandoc.Str(el.text) end\n")
+# What pandoc is never allowed to do with the content, enforced on the parsed
+# document, so that no way of writing it in Markdown gets around it:
+# - HTML (or TeX) written into the Markdown is shown as text, never passed into
+#   the file as markup. pandoc's GitHub reader cannot be told to do that itself.
+# - A picture is only ever one of the files this module placed in `images/`.
+#   Any other picture would make pandoc read a file of this machine, or fetch an
+#   address, and put it into the export: a web address stays as a link, anything
+#   else becomes its text.
+_SAFE_FILTER = """
+function RawBlock(el) return pandoc.Para({pandoc.Str(el.text)}) end
+function RawInline(el) return pandoc.Str(el.text) end
+function Image(el)
+  local src = el.src
+  if src:match("^images/[%w%-]+%.png$") or src:match("^images/[%w%-]+%.jpg$") then return el end
+  if src:match("^https?://") then
+    if #el.caption == 0 then return pandoc.Link({pandoc.Str(src)}, src) end
+    return pandoc.Link(el.caption, src)
+  end
+  return el.caption
+end
+"""
 _PRINT_CSS = Path(__file__).parent / "api" / "static" / "print.css"
 
 _IMAGE_RE = re.compile(r"!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"\n]*\")?\s*\)")
@@ -400,20 +417,28 @@ def _source(conn, job_id: str) -> dict:
 
 def _pandoc(markdown: str, fmt: str, work: Path, options: list[str] | None = None) -> Path:
     out = work / f"pandoc.{_EXT.get(fmt, fmt)}"
-    (work / "raw-as-text.lua").write_text(_RAW_AS_TEXT, encoding="utf-8")
-    command = ["pandoc", "--from", _READER, "--to", _WRITER.get(fmt, fmt), "--output", out.name,
-               "--lua-filter", "raw-as-text.lua",
-               *_PANDOC.get(fmt, []), *(options or [])]
-    try:
-        done = subprocess.run(command, input=markdown.encode("utf-8"), cwd=work, capture_output=True,
-                              timeout=PANDOC_TIMEOUT_S)
-    except FileNotFoundError as exc:
-        raise ExportError("pandoc is not installed, so this format cannot be made here.") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise ExportError(f"Converting to {fmt} took longer than {PANDOC_TIMEOUT_S} seconds and was stopped.") from exc
-    if done.returncode != 0 or not out.is_file():
-        reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise ExportError(f"Converting to {fmt} failed: {reason[-1] if reason else 'pandoc gave no reason'}")
+    (work / "safe.lua").write_text(_SAFE_FILTER, encoding="utf-8")
+    # Two steps. pandoc collects a document's pictures (reading files, fetching
+    # addresses) before any filter runs, so the content is first only parsed
+    # and filtered, in pandoc's sandbox where it can read nothing. The second
+    # step writes the file from that result, which holds no picture but ours.
+    steps = [
+        (["pandoc", "--sandbox", "--from", _READER, "--to", "json", "--output", "safe.json",
+          "--lua-filter", "safe.lua"], markdown.encode("utf-8"), work / "safe.json"),
+        (["pandoc", "--from", "json", "--to", _WRITER.get(fmt, fmt), "--output", out.name,
+          *_PANDOC.get(fmt, []), *(options or []), "safe.json"], None, out),
+    ]
+    for command, text, made in steps:
+        try:
+            done = subprocess.run(command, input=text, cwd=work, capture_output=True, timeout=PANDOC_TIMEOUT_S)
+        except FileNotFoundError as exc:
+            raise ExportError("pandoc is not installed, so this format cannot be made here.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ExportError(
+                f"Converting to {fmt} took longer than {PANDOC_TIMEOUT_S} seconds and was stopped.") from exc
+        if done.returncode != 0 or not made.is_file():
+            reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise ExportError(f"Converting to {fmt} failed: {reason[-1] if reason else 'pandoc gave no reason'}")
     return out
 
 

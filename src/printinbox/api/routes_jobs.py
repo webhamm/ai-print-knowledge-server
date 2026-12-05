@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .. import inbox, layout, library
 from ..config import Settings
-from .deps import get_conn, get_embed, get_settings, require_admin
+from .deps import get_conn, get_embed, get_settings, require_admin, require_same_site
 
 router = APIRouter()
 
@@ -31,7 +31,7 @@ def list_jobs(q: str | None = None, user: str | None = None, status: str | None 
                                date_from=date_from, date_to=date_to, status=status)
 
 
-@router.post("/jobs", status_code=202)
+@router.post("/jobs", status_code=202, dependencies=[Depends(require_same_site)])
 def upload_job(file: UploadFile = File(...), user: str = Form(""), name: str | None = Form(None),
                s: Settings = Depends(get_settings)) -> dict:
     """Add a file as if it had been printed (for testing without a printer)."""

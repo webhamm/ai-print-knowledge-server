@@ -62,6 +62,24 @@ port=${PRINTINBOX_PORT:-}
 [ -n "$port" ] || port=$(setting PRINTINBOX_PORT "$install_dir/.env")
 [ -n "$port" ] || port=8631
 
+# The address other devices open the portal at. "localhost" would mean the
+# phone or laptop itself, so a settings file without an address is given this
+# computer's Bonjour name.
+portal=$(setting PORTAL_BASE_URL "$install_dir/.env")
+[ -n "$portal" ] || [ -f "$install_dir/.env" ] || portal=$(setting PORTAL_BASE_URL "$project/.env")
+portal_note="kept from the settings file"
+if [ -z "$portal" ]; then
+    local_name=${PRINTINBOX_LOCAL_NAME:-}
+    [ -n "$local_name" ] || local_name=$(scutil --get LocalHostName 2>/dev/null || true)
+    case "$local_name" in
+        ''|*[!A-Za-z0-9-]*) portal_note="not set: this computer's network name could not be read" ;;
+        *) portal="http://$local_name.local:8630"; portal_note="written to the settings file" ;;
+    esac
+    set_portal=$portal
+else
+    set_portal=""
+fi
+
 if [ -f "$install_dir/.env" ]; then
     settings_note="kept as it is"
 elif [ -f "$project/.env" ]; then
@@ -78,6 +96,8 @@ This will:
   1. Copy the printer scripts and the compose file to
        $install_dir
      Settings file there: .env, $settings_note.
+     Portal address for other devices: ${portal:-http://localhost:8630}
+       ($portal_note; change PORTAL_BASE_URL in .env to use another)
 
   2. Create the documents folder
        $data
@@ -151,6 +171,10 @@ if [ "$(setting PRINTINBOX_DATA "$env_file")" != "$data" ]; then
     printf '\n# Set by install-macos.sh\nPRINTINBOX_DATA=%s\n' "$data" >> "$env_file.new"
     chmod 600 "$env_file.new"
     mv "$env_file.new" "$env_file"
+fi
+if [ -n "$set_portal" ] && [ -z "$(setting PORTAL_BASE_URL "$env_file")" ]; then
+    printf '\n# Set by install-macos.sh: the address other devices open the portal at.\nPORTAL_BASE_URL=%s\n' \
+        "$set_portal" >> "$env_file"
 fi
 
 # Escape for XML, then for the right-hand side of sed's s|||.

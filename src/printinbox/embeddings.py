@@ -40,6 +40,8 @@ def run_once(conn: sqlite3.Connection, s: Settings, client: EmbedClient, *, batc
             "run `printinbox reembed` to embed everything again with the new model")
     try:
         vectors = _embed(client, rows)
+        if all(vector is None for vector in vectors):
+            _must_take_something(client)
     except (EmbedUnavailable, RemoteInferenceBlocked) as exc:
         log.warning("embedding is waiting: %s", exc)
         _note(conn, False)
@@ -110,6 +112,16 @@ def _embed(client: EmbedClient, rows: list) -> list[list[float] | None]:
             log.warning("chunk %s cannot be embedded: %s", rows[0]["id"], exc)
             return [None]
         return [vector for row in rows for vector in _embed(client, [row])]
+
+
+def _must_take_something(client: EmbedClient) -> None:
+    """When every text of a batch was refused, the trouble is more likely the
+    model (none loaded, the wrong name) than the texts. One plain word tells
+    which: a model that refuses that too is not working, and the texts wait."""
+    try:
+        client.embed(["hello"], kind="document")
+    except EmbedRejected as exc:
+        raise EmbedUnavailable(f"the embedding model refuses every text, even one plain word: {exc}") from None
 
 
 def _text(row) -> str:

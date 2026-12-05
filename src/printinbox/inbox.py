@@ -51,7 +51,8 @@ def intake(conn: sqlite3.Connection, s: Settings, item: Path, clients: ClientMap
     if not layout.is_job_id(job_id):
         raise IntakeError(f"folder name is not a job id: {job_id!r}")
     try:
-        meta = json.loads((item / "meta.json").read_text())
+        # The hook passes names on byte for byte, and not every program sends UTF-8.
+        meta = json.loads((item / "meta.json").read_bytes().decode("utf-8", errors="replace"))
     except (OSError, ValueError) as exc:
         raise IntakeError(f"meta.json cannot be read: {exc}") from exc
     if not isinstance(meta, dict) or meta.get("id") != job_id:

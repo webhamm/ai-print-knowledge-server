@@ -437,3 +437,55 @@ def test_publish_file_roundtrip_and_limit(lib, monkeypatch):
     monkeypatch.setattr(export, "MAX_PUBLISH_BYTES", 16)
     with pytest.raises(export.ExportError, match="too large"):
         export.publish_file(lib.conn, lib.s, "big.bin", b"x" * 17, "Big")
+
+
+MARK = b"TOPSECRET-7391-MARK"
+SNEAKY = {
+    "reference": "![x][a]\n\n[a]: {path}\n",
+    "brackets in the text": "![a [b] c]({path})\n",
+    "single-quoted title": "![a]({path} 'ttl')\n",
+    "angle brackets": "![a](<{path}>)\n",
+}
+
+
+def everything_in(data: bytes) -> bytes:
+    """The file's bytes and, for a zip-based format, every member unpacked."""
+    import io
+    import zipfile
+
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        return data
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        return b"".join(bundle.read(n) for n in bundle.namelist())
+
+
+@pytest.mark.parametrize("fmt", ["docx", "odt", "epub", "pptx", "rtf", "html", "pdf"])
+def test_no_way_of_writing_a_picture_reads_a_file_from_the_machine(lib, tmp_path, fmt):
+    # Printed text becomes export content, and anyone on the network may ask for an
+    # export: a picture reference must never pull a file of this machine into it.
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(MARK)
+    for name, form in SNEAKY.items():
+        _, data = lib.make(fmt, content="# Report\n\nBefore.\n\n" + form.format(path=secret) + "\nThe end.\n")
+        inside = everything_in(data)
+        assert MARK not in inside, f"{name}: the file's content is inside the {fmt}"
+        if fmt in ("html", "rtf"):
+            assert str(secret).encode() not in inside, f"{name}: the {fmt} still points at the file"
+
+
+def test_a_picture_on_the_web_is_never_fetched_however_it_is_written(lib):
+    import time
+
+    began = time.monotonic()
+    result, data = lib.make("docx", content="# Report\n\n![far][w]\n\n[w]: http://192.0.2.1/a.png\n\nThe end.\n")
+    assert time.monotonic() - began < 5, "the export waited for an address on the network"
+    assert not [n for n in names(data) if n.startswith("word/media/")]
+    assert "http://192.0.2.1/a.png" in everything_in(data).decode("utf-8", "replace"), "it stays as a link"
+
+
+def test_library_pictures_still_go_in_after_the_filter(lib):
+    chart = f"{lib.job_id}-f0001"
+    _, data = lib.make("docx", content=f"# Report\n\n![The chart](asset://{chart})\n")
+    assert [n for n in names(data) if n.startswith("word/media/")]
+    _, data = lib.make("html", content=f"# Report\n\n![The chart](asset://{chart})\n")
+    assert b"data:image/png;base64," in data

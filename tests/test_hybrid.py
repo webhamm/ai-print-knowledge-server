@@ -164,6 +164,32 @@ def test_one_refused_text_does_not_hold_up_the_rest(lib, s4):
     assert lib.execute("SELECT embed_status FROM jobs WHERE id = ?", (C,)).fetchone()[0] == "failed"
 
 
+def test_a_model_that_refuses_every_text_is_not_working(lib, s4):
+    # LM Studio answers 400 to everything while no model, or the wrong one, is loaded.
+    # That must not write off the whole library as "cannot be embedded".
+    everything = Embedder(s4, refuse=("",))
+    assert embeddings.run_once(lib, s4, everything.client) == 0
+    assert embeddings.pending(lib) == 5
+    assert lib.execute("SELECT count(*) FROM chunks WHERE embed_status = 'failed'").fetchone()[0] == 0
+    assert lib.execute("SELECT value FROM meta WHERE key = 'embeddings_ok'").fetchone()[0] == "0"
+    assert embeddings.run_once(lib, s4, Embedder(s4).client) == 5
+    assert lib.execute("SELECT value FROM meta WHERE key = 'embeddings_ok'").fetchone()[0] == "1"
+
+
+def test_the_last_waiting_text_is_kept_when_the_model_refuses_everything(lib, s4):
+    assert embeddings.run_once(lib, s4, Embedder(s4).client, batch=4) == 4
+    assert embeddings.run_once(lib, s4, Embedder(s4, refuse=("",)).client) == 0
+    assert embeddings.pending(lib) == 1
+
+
+def test_a_text_refused_on_its_own_is_given_up_on_when_the_model_takes_others(lib, s4):
+    model = Embedder(s4, refuse=("ferry",))
+    for _ in range(5):
+        embeddings.run_once(lib, s4, model.client, batch=1)
+    states = [r[0] for r in lib.execute("SELECT embed_status FROM chunks ORDER BY embed_status")]
+    assert states == ["done"] * 4 + ["failed"]
+
+
 def test_changed_text_is_embedded_again(embedded, s4):
     embedded.execute("UPDATE chunks SET content = 'Bleed the radiators every autumn.', embed_status = 'pending'"
                      " WHERE job_id = ? AND seq = 0", (B,))

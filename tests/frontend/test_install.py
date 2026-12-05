@@ -104,6 +104,42 @@ def test_existing_settings_file_is_kept(box):
     assert "PORTAL_PASSWORD=keep-me" in text and "Study Printer" in text
 
 
+def test_a_new_install_gets_a_portal_address_other_devices_can_open(box):
+    # "localhost" in a download link means the phone or laptop that opens it, not this computer.
+    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    plan = box(INSTALL, "--dry-run")
+    assert "http://study-mac.local:8630" in plan.stdout and not box.install.exists()
+    assert box(INSTALL, "--yes").returncode == 0
+    lines = (box.install / ".env").read_text().splitlines()
+    assert "PORTAL_BASE_URL=http://study-mac.local:8630" in lines
+
+
+def test_settings_without_a_portal_address_get_one(box):
+    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    box.install.mkdir()
+    (box.install / ".env").write_text("PORTAL_PASSWORD=keep-me\n# PORTAL_BASE_URL=http://localhost:8630\n")
+    assert box(INSTALL, "--yes").returncode == 0
+    lines = (box.install / ".env").read_text().splitlines()
+    assert "PORTAL_PASSWORD=keep-me" in lines and "PORTAL_BASE_URL=http://study-mac.local:8630" in lines
+
+
+def test_a_portal_address_already_chosen_is_kept(box):
+    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    box.install.mkdir()
+    (box.install / ".env").write_text("PORTAL_BASE_URL=http://10.0.0.5:8630\n")
+    plan = box(INSTALL, "--dry-run")
+    assert "http://10.0.0.5:8630" in plan.stdout and "study-mac" not in plan.stdout
+    assert box(INSTALL, "--yes").returncode == 0
+    text = (box.install / ".env").read_text()
+    assert "PORTAL_BASE_URL=http://10.0.0.5:8630" in text and "study-mac" not in text
+
+
+def test_a_computer_name_that_is_not_a_plain_name_is_not_written(box):
+    box.env["PRINTINBOX_LOCAL_NAME"] = "bad name; rm -rf"
+    assert box(INSTALL, "--yes").returncode == 0
+    assert "\nPORTAL_BASE_URL=" not in "\n" + (box.install / ".env").read_text()
+
+
 def test_reinstall_unloads_before_loading(box):
     assert box(INSTALL, "--yes").returncode == 0
     first = len(box.calls())

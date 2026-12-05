@@ -91,6 +91,19 @@ def test_hostile_job_name_is_valid_json(tmp_path):
     assert read_meta(job)["job_name"] == 'a"b\\c/../dx'
 
 
+def test_a_name_that_is_not_utf8_is_passed_on_byte_for_byte(tmp_path):
+    # Older Windows programs send Latin-1. The worker reads the name leniently
+    # (tests/test_inbox.py uses these same bytes); the hook must not drop it,
+    # whatever language the printer was started under.
+    name = b'Caf\xe9 "menu" \xff'.decode("utf-8", "surrogateescape")
+    result = run_hook(tmp_path, make_spool(tmp_path), IPP_JOB_NAME=name, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8")
+    assert result.returncode == 0, result.stderr
+    (job,) = job_dirs(tmp_path)
+    raw = (job / "meta.json").read_bytes()
+    assert b'"job_name": "Caf\xe9 \\"menu\\" \xff"' in raw
+    assert json.loads(raw.decode("utf-8", "replace"))["job_name"] == 'Caf� "menu" �'
+
+
 def test_same_name_twice_two_jobs(tmp_path):
     first = make_spool(tmp_path, content=b"%PDF first")
     assert run_hook(tmp_path, first).returncode == 0

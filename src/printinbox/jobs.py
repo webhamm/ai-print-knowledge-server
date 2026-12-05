@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -151,7 +152,7 @@ def read_manifest(job_dir: Path) -> dict:
 def write_manifest(job_dir: Path, manifest: dict) -> None:
     """Replace job.json in one step, so a reader never sees half a file."""
     job_dir = Path(job_dir)
-    tmp = job_dir / f".job.json.{os.getpid()}.tmp"
+    tmp = job_dir / f".job.json.{secrets.token_hex(4)}.tmp"
     tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, job_dir / "job.json")
 

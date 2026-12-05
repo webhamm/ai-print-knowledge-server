@@ -90,3 +90,52 @@ def test_job_page_shows_admin_buttons_only_when_enabled(fresh, add_job_row):
     assert "Reprocess" not in client.get(f"/jobs/{P}").text
     s2, client2 = fresh(portal_admin_password="boss")
     assert "Reprocess" in client2.get(f"/jobs/{P}").text
+
+
+PDF = ("plan.pdf", b"%PDF-1.4\n", "application/pdf")
+
+
+def test_upload_from_another_website_is_refused(fresh):
+    # A page on some other site, open in a browser on this network, must not be able to add prints.
+    s, client = fresh()
+    r = client.post("/api/v1/jobs", files={"file": PDF}, headers={"Origin": "http://elsewhere.example"})
+    assert r.status_code == 403
+    inbox_dir = s.data_dir / "inbox"
+    assert not inbox_dir.exists() or list(inbox_dir.iterdir()) == []
+    r = client.post("/api/v1/jobs", files={"file": PDF}, headers={"Origin": "http://testserver"})
+    assert r.status_code == 202
+
+
+@pytest.mark.parametrize("host", [
+    "attacker.example", "attacker.example:8630", "printhost.local.attacker.example", "localhost.attacker.example",
+])
+@pytest.mark.parametrize("path", ["/", "/api/v1/jobs", "/healthz", "/static/app.css"])
+def test_a_name_that_is_not_this_machine_gets_nothing(fresh, host, path):
+    # A website can point its own name at this machine's address and then read
+    # the portal through the browser of anyone on the network who visits it.
+    s, client = fresh()
+    r = client.get(path, headers={"Host": host})
+    assert r.status_code == 421
+    assert "PORTAL_BASE_URL" in r.text and "attacker.example" in r.text
+
+
+@pytest.mark.parametrize("host", [
+    "printhost.local:8630", "PrintHost.local.", "192.168.1.20:8630", "[fd00::1]:8630", "127.0.0.1", "localhost:8630",
+    "mac-mini", "mac-mini:8630", "box.lan", "nas.home.arpa:8630", "prints.internal", "testserver",
+])
+def test_the_names_a_home_network_uses_are_answered(fresh, host):
+    s, client = fresh()
+    assert client.get("/", headers={"Host": host}).status_code == 200
+
+
+def test_the_address_in_the_settings_is_answered_whatever_it_is(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from printinbox.api.app import create_app
+    from printinbox.config import Settings
+
+    s = Settings(data_dir=tmp_path / "data", db_path=tmp_path / "db" / "index.sqlite",
+                 portal_base_url="https://prints.example.org")
+    client = TestClient(create_app(s))
+    assert client.get("/", headers={"Host": "prints.example.org"}).status_code == 200
+    assert client.get("/", headers={"Host": "other.example.org"}).status_code == 421

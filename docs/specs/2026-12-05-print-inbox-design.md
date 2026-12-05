@@ -434,7 +434,12 @@ by copying it to `~/.hermes/skills/productivity/print-inbox/`, the same way as
 ### Tools
 
 All tools return JSON. Every URL is absolute and starts with
-`PORTAL_BASE_URL` (default `http://<host>.local:8630`).
+`PORTAL_BASE_URL` (default `http://<host>.local:8630`; the installer writes
+this computer's network name into `.env`). The portal answers only when the
+name in the request is an address in numbers, a name without a dot, a name
+with a local ending such as `.local`, or the host of `PORTAL_BASE_URL`; any
+other name gets 421, so a website cannot reach the portal under a name of
+its own.
 
 | Tool | Parameters | Returns |
 |---|---|---|

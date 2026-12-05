@@ -81,6 +81,58 @@ def test_300_page_job(tmp_path):
     assert "database is locked" not in text
 
 
+NORMALIZE = """
+import sys
+from pathlib import Path
+from printinbox import normalize
+print(normalize.normalize(Path(sys.argv[1]), "image/pwg-raster", Path(sys.argv[2])).page_count)
+"""
+
+
+def test_300_page_raster_job_becomes_a_pdf_in_bounded_memory(tmp_path):
+    # Phones and "print as image" send pictures of pages, not a PDF. A long one
+    # must not need memory in step with its page count.
+    import numpy as np
+
+    import rasters
+    from printinbox import parse
+
+    pages, width, height = 300, 2480, 3508          # A4 at 300 dpi, gray
+    rng = np.random.default_rng(3)
+    page = np.full((height, width), 255, dtype=np.uint8)
+    for top in range(300, height - 300, 100):        # lines of "text": dark specks on white
+        ink = rng.random((20, 1800)) < 0.35
+        page[top:top + 20, 340:2140][ink] = rng.integers(0, 90, int(ink.sum()), dtype=np.uint8)
+    one = rasters.pwg_page(width, height, 300, 8, rasters.CSPACE_SGRAY,
+                           rasters.lines_from_rows([row.tobytes() for row in page]))
+    original, out = tmp_path / "long.pwg", tmp_path / "document.pdf"
+    with open(original, "wb") as fh:
+        fh.write(b"RaS2")
+        for _ in range(pages):
+            fh.write(one)
+    size = original.stat().st_size
+    assert size < Settings(data_dir=tmp_path).max_job_bytes, "the test file must be one the worker would accept"
+
+    env = {**os.environ, "PYTHONPATH": str(Path(printinbox.__file__).resolve().parents[1])}
+    log = tmp_path / "normalize.log"
+    started = time.monotonic()
+    with open(log, "w") as fh:
+        child = subprocess.Popen([sys.executable, "-c", NORMALIZE, str(original), str(out)], env=env,
+                                 stdout=fh, stderr=subprocess.STDOUT)
+        _, status, usage = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+    took = time.monotonic() - started
+    text = log.read_text()
+    assert child.returncode == 0, text[-3000:]
+    assert text.split()[-1] == str(pages) and parse.page_count(out) == pages
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["document.pdf", "long.pwg", "normalize.log"]
+    peak = usage.ru_maxrss * 1024          # Linux reports kilobytes
+    print(f"\n{pages} raster pages ({size / 2**20:.0f} MB): {took:.0f} s, peak memory {peak / 2**30:.2f} GB, "
+          f"PDF {out.stat().st_size / 2**20:.0f} MB")
+    assert peak < 1 * 2**30, f"normalizing used {peak / 2**30:.2f} GB at its peak"
+    assert took < 60 + 4 * pages
+
+
 def test_five_jobs_at_once(tmp_path, caplog):
     s = settings_at(tmp_path)
     client = TestClient(create_app(s))

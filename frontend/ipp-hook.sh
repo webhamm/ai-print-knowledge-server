@@ -32,7 +32,7 @@ esac
 
 # Drop control bytes, then escape backslash and double quote for JSON.
 json_escape() {
-    printf '%s' "$1" | LC_ALL=C tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
+    printf '%s' "$1" | LC_ALL=C tr -d '\000-\037' | LC_ALL=C sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)

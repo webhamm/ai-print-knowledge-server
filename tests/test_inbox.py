@@ -150,3 +150,13 @@ def test_intake_rejects_a_broken_item(s, conn, make_item, clients, breakage):
     assert moved.parent == layout.failed_dir(s)
     assert "broken hand-off" in (moved / "error.txt").read_text()
     assert inbox.scan(s) == []
+
+
+def test_a_name_that_is_not_valid_utf8_does_not_lose_the_print(s, conn, make_item, clients):
+    # Older Windows programs send the job name in Latin-1; the hook passes the bytes on as they came.
+    item = make_item(A, job_name="NAME-HERE")
+    meta_path = item / "meta.json"
+    meta_path.write_bytes(meta_path.read_bytes().replace(b"NAME-HERE", b"Caf\xe9 menu \xff"))
+    assert inbox.intake(conn, s, item, clients) == A
+    assert row(conn, A)["job_name"] == "Caf� menu �"
+    assert (layout.job_dir(s, A) / "original.pdf").exists()

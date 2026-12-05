@@ -152,3 +152,37 @@ def test_manifest_roundtrip_leaves_no_temp_files(tmp_path):
     jobs.write_manifest(tmp_path, {"id": A, "stages": {"parse": "done", "render": "done"}})
     assert jobs.read_manifest(tmp_path)["stages"] == {"parse": "done", "render": "done"}
     assert [p.name for p in tmp_path.iterdir()] == ["job.json"]
+
+
+def _manifest_writers():
+    import json
+
+    from printinbox import captions, pipeline
+
+    return {
+        "jobs": jobs.write_manifest,
+        "pipeline": lambda folder, data: pipeline._write_atomic(folder / "job.json", json.dumps(data)),
+        "captions": lambda folder, data: captions._write_atomic(folder / "job.json", json.dumps(data)),
+    }
+
+
+@pytest.mark.parametrize("writer", ["jobs", "pipeline", "captions"])
+def test_two_containers_writing_one_file_do_not_trip_over_each_other(tmp_path, monkeypatch, writer):
+    # The worker and the portal each run as process 1 of their own container and
+    # write into the same job folder, so a process number does not tell them apart.
+    import os
+
+    write = _manifest_writers()[writer]
+    monkeypatch.setattr(os, "getpid", lambda: 1)
+    real, seen = os.replace, []
+
+    def the_other_one_gets_in_first(src, dst):
+        if not seen:
+            seen.append(src)
+            write(tmp_path, {"writer": "portal"})
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", the_other_one_gets_in_first)
+    write(tmp_path, {"writer": "worker"})
+    assert jobs.read_manifest(tmp_path) == {"writer": "worker"}
+    assert [p.name for p in tmp_path.iterdir()] == ["job.json"]
