@@ -1,0 +1,186 @@
+#!/bin/sh
+# Installs the two Print Inbox login services on macOS:
+#
+#   local.print-inbox-ipp     the printer (ippeveprinter), kept running
+#   local.print-inbox-stack   starts the containers at login
+#
+# It shows what it will do and asks before it changes anything.
+#
+#   install-macos.sh             show the plan, ask, then install
+#   install-macos.sh --dry-run   show the plan only
+#   install-macos.sh --yes       install without asking
+#
+# The scripts are copied out of the repository first: launchd jobs are not
+# allowed to read ~/Documents, and a checkout can move.
+#
+# Environment (all optional):
+#   PRINTINBOX_DATA          documents folder   (default: from .env, else ~/PrintInbox)
+#   PRINTINBOX_INSTALL_DIR   installed copies   (default ~/.print-inbox)
+#   PRINTINBOX_AGENTS_DIR    launch agents      (default ~/Library/LaunchAgents)
+#   PRINTINBOX_LAUNCHCTL, PRINTINBOX_PODMAN     programs to call (for tests)
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+project=$(dirname "$here")
+install_dir=${PRINTINBOX_INSTALL_DIR:-$HOME/.print-inbox}
+agents_dir=${PRINTINBOX_AGENTS_DIR:-$HOME/Library/LaunchAgents}
+launchctl=${PRINTINBOX_LAUNCHCTL:-launchctl}
+podman=${PRINTINBOX_PODMAN:-podman}
+domain="gui/$(id -u)"
+labels="local.print-inbox-ipp local.print-inbox-stack"
+image=localhost/printinbox:local
+agent_path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+mode=ask
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) mode=dry ;;
+        --yes|-y)  mode=yes ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "install-macos: unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+
+# Last uncommented KEY=value in a settings file, surrounding quotes removed.
+setting() {
+    [ -f "$2" ] || return 0
+    sed -n "s/^$1=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
+}
+
+data=${PRINTINBOX_DATA:-}
+[ -n "$data" ] || data=$(setting PRINTINBOX_DATA "$install_dir/.env")
+[ -n "$data" ] || data=$(setting PRINTINBOX_DATA "$project/.env")
+[ -n "$data" ] || data="$HOME/PrintInbox"
+case "$data" in
+    "~/"*) data="$HOME/${data#??}" ;;
+esac
+
+name=${PRINTINBOX_NAME:-}
+[ -n "$name" ] || name=$(setting PRINTINBOX_NAME "$install_dir/.env")
+[ -n "$name" ] || name="Hermes Print Inbox"
+port=${PRINTINBOX_PORT:-}
+[ -n "$port" ] || port=$(setting PRINTINBOX_PORT "$install_dir/.env")
+[ -n "$port" ] || port=8631
+
+if [ -f "$install_dir/.env" ]; then
+    settings_note="kept as it is"
+elif [ -f "$project/.env" ]; then
+    settings_note="copied from $project/.env"
+else
+    settings_note="created from .env.example (every default)"
+fi
+
+cat <<EOF
+Print Inbox: login services for macOS
+
+This will:
+
+  1. Copy the printer scripts and the compose file to
+       $install_dir
+     Settings file there: .env, $settings_note.
+
+  2. Create the documents folder
+       $data
+
+  3. Write two launch agents to
+       $agents_dir
+     local.print-inbox-ipp     the printer, on port $port
+     local.print-inbox-stack   starts the containers at login
+
+  4. Load them now:
+EOF
+for label in $labels; do
+    echo "       launchctl bootstrap $domain $agents_dir/$label.plist"
+done
+cat <<EOF
+
+From then on every device on this network can see a printer called
+"$name" and print to it.
+Undo with: $here/uninstall-macos.sh
+
+EOF
+
+missing=""
+command -v ippeveprinter >/dev/null 2>&1 || missing="$missing ippeveprinter"
+command -v "$podman" >/dev/null 2>&1 || missing="$missing podman"
+if [ -n "$missing" ]; then
+    echo "Missing on this computer:$missing" >&2
+    [ "$mode" = dry ] || exit 1
+fi
+if ! "$podman" image exists "$image" >/dev/null 2>&1; then
+    echo "Note: the image $image was not found (or podman is not running)."
+    echo "      Build it before the containers can start:"
+    echo "        podman build -t $image -f $project/Containerfile $project"
+    echo
+fi
+
+if [ "$mode" = dry ]; then
+    echo "Dry run. Nothing was changed."
+    exit 0
+fi
+if [ "$mode" = ask ]; then
+    printf 'Go ahead? [y/N] '
+    answer=""
+    read -r answer || true
+    case "$answer" in
+        y|Y|yes|YES|Yes) ;;
+        *) echo; echo "Nothing was changed."; exit 1 ;;
+    esac
+fi
+
+mkdir -p "$install_dir" "$agents_dir" "$data/inbox" "$data/spool" "$data/logs"
+for file in run-ipp.sh ipp-hook.sh start-stack.sh; do
+    cp "$here/$file" "$install_dir/$file"
+    chmod 755 "$install_dir/$file"
+done
+cp "$project/compose.yaml" "$install_dir/compose.yaml"
+
+# Settings: never overwrite an existing file, but keep its documents folder
+# in step with the one the printer is given, or the two halves would disagree.
+env_file="$install_dir/.env"
+if [ ! -f "$env_file" ]; then
+    if [ -f "$project/.env" ]; then
+        cp "$project/.env" "$env_file"
+    else
+        cp "$project/.env.example" "$env_file"
+    fi
+fi
+chmod 600 "$env_file"
+if [ "$(setting PRINTINBOX_DATA "$env_file")" != "$data" ]; then
+    grep -v '^PRINTINBOX_DATA=' "$env_file" > "$env_file.new" || true
+    printf '\n# Set by install-macos.sh\nPRINTINBOX_DATA=%s\n' "$data" >> "$env_file.new"
+    chmod 600 "$env_file.new"
+    mv "$env_file.new" "$env_file"
+fi
+
+# Escape for XML, then for the right-hand side of sed's s|||.
+fill() {
+    printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' | sed 's/[\\&|]/\\&/g'
+}
+render() {
+    sed -e "s|@INSTALL_DIR@|$(fill "$install_dir")|g" \
+        -e "s|@DATA@|$(fill "$data")|g" \
+        -e "s|@PATH@|$(fill "$agent_path")|g" "$1"
+}
+
+for label in $labels; do
+    plist="$agents_dir/$label.plist"
+    render "$here/$label.plist.template" > "$plist"
+    # Unload an earlier copy and wait until it is really gone, or bootstrap fails.
+    "$launchctl" bootout "$domain/$label" >/dev/null 2>&1 || true
+    tries=0
+    while "$launchctl" print "$domain/$label" >/dev/null 2>&1 && [ "$tries" -lt 20 ]; do
+        tries=$((tries + 1))
+        sleep 0.5
+    done
+    "$launchctl" bootstrap "$domain" "$plist"
+done
+
+cat <<EOF
+Loaded.
+
+  Check:        launchctl list | grep print-inbox
+  Printer log:  $data/logs/ippeveprinter.log
+  Settings:     $env_file   (run this installer again after changing it)
+  Portal:       http://localhost:8630/
+EOF

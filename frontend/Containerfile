@@ -1,0 +1,14 @@
+# The printer for Linux hosts (compose profile `linux-host`). macOS uses the
+# system's own ippeveprinter through launchd and does not need this image.
+FROM docker.io/library/debian:bookworm-slim
+
+# cups-ipp-utils: ippeveprinter. libnss-mdns: resolve .local names of clients.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cups-ipp-utils libnss-mdns \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY run-ipp.sh ipp-hook.sh /opt/print-inbox/
+RUN chmod 755 /opt/print-inbox/run-ipp.sh /opt/print-inbox/ipp-hook.sh
+
+ENV PRINTINBOX_DATA=/data
+CMD ["/opt/print-inbox/run-ipp.sh"]

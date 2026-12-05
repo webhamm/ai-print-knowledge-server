@@ -10,7 +10,33 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+
+# Settings file beside this script (the installed copy has one). Only the
+# printer's own keys are read, each value is taken literally, and anything
+# already in the environment wins.
+if [ -f "$here/.env" ]; then
+    cr=$(printf '\r')
+    while IFS= read -r line || [ -n "$line" ]; do
+        key=${line%%=*}
+        case "$key" in
+            PRINTINBOX_DATA|PRINTINBOX_PORT|PRINTINBOX_FORMATS|PRINTINBOX_MDNS|PRINTINBOX_NAME) ;;
+            *) continue ;;
+        esac
+        value=${line#*=}
+        value=${value%"$cr"}
+        case "$value" in
+            \"*\") value=${value#\"}; value=${value%\"} ;;
+            \'*\') value=${value#\'}; value=${value%\'} ;;
+        esac
+        eval "already=\${$key+set}"
+        [ -n "$already" ] || export "$key=$value"
+    done < "$here/.env"
+fi
+
 data=${PRINTINBOX_DATA:-$HOME/PrintInbox}
+case "$data" in
+    "~/"*) data="$HOME/${data#??}" ;;
+esac
 port=${PRINTINBOX_PORT:-8631}
 formats=${PRINTINBOX_FORMATS:-application/pdf,image/urf,image/pwg-raster,image/jpeg}
 mdns=${PRINTINBOX_MDNS:-_print,_universal}
