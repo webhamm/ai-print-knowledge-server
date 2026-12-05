@@ -50,6 +50,11 @@ packages = ["src/printinbox"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # Raised inside Docling about its own option names; nothing here sets them.
+    "ignore:.*force_full_page_ocr.*:DeprecationWarning",
+    "ignore:This field is deprecated.*:DeprecationWarning",
+]
 markers = [
     "ipp: needs the CUPS ippeveprinter and ipptool programs (host only)",
     "slow: load tests, run separately",
