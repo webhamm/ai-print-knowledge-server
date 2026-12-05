@@ -121,3 +121,13 @@ def test_cli_submit_missing_file(s, monkeypatch, capsys):
     monkeypatch.setenv("PRINTINBOX_DATA", str(s.data_dir))
     assert cli.main(["submit", "/nonexistent/file.pdf"]) == 2
     assert "not found" in capsys.readouterr().err
+
+
+def test_worker_notes_that_it_is_alive(s, run_worker):
+    run_worker()
+    conn = db.connect(s.db_path)
+    try:
+        seen = conn.execute("SELECT value FROM meta WHERE key = 'worker_seen_at'").fetchone()[0]
+    finally:
+        conn.close()
+    assert seen.startswith("20") and seen.endswith("Z")

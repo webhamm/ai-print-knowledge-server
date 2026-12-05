@@ -22,6 +22,10 @@ def main(argv: list[str] | None = None) -> int:
     p_submit.add_argument("--user", default="", help="who printed it")
     p_submit.add_argument("--type", dest="content_type", help="content type (default: detected)")
 
+    p_serve = sub.add_parser("serve", help="run the web portal and REST API")
+    p_serve.add_argument("--host", default="0.0.0.0", help="address to listen on")
+    p_serve.add_argument("--port", type=int, default=8630)
+
     args = parser.parse_args(argv)
     s = get_settings()
 
@@ -40,6 +44,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"file not found: {path}", file=sys.stderr)
             return 2
         print(inbox.submit(s, path, job_name=args.name, user_name=args.user, content_type=args.content_type))
+        return 0
+
+    if args.command == "serve":
+        import uvicorn
+
+        from .api.app import create_app
+
+        uvicorn.run(create_app(s), host=args.host, port=args.port, log_level="info")
         return 0
 
     return 2

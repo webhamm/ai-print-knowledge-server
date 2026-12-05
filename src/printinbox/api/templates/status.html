@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Status · Print Inbox{% endblock %}
+{% block main %}
+<section class="panel">
+  <h1>Status</h1>
+  <dl class="facts">
+    <div><dt>Waiting</dt><dd>{{ status.queue_depth }} job{{ "" if status.queue_depth == 1 else "s" }}{% if status.processing %} ({{ status.processing }} being read now){% endif %}</dd></div>
+    <div><dt>Failed</dt><dd>{{ status.failed }}{% if status.failed %} · <a href="/?status=failed">show</a>{% endif %}</dd></div>
+    <div><dt>Stored</dt><dd>{{ status.total_jobs }} print{{ "" if status.total_jobs == 1 else "s" }}</dd></div>
+    <div><dt>Last print</dt><dd>{% if status.last_job_at %}<time datetime="{{ status.last_job_at }}">{{ status.last_job_at | when }}</time>{% else %}None yet{% endif %}</dd></div>
+    <div><dt>Worker</dt><dd>{% if status.worker_seen_at %}Last seen <time datetime="{{ status.worker_seen_at }}">{{ status.worker_seen_at | when }}</time>{% else %}Not seen yet{% endif %}</dd></div>
+    <div><dt>Picture descriptions</dt><dd>{{ {true: "Working", false: "Vision model not reachable; pictures will be described when it returns", none: "Not checked yet"}[status.vision_ok] }}</dd></div>
+    <div><dt>Search by meaning</dt><dd>{{ {true: "Working", false: "Embedding model not reachable; search matches words only for now", none: "Not checked yet"}[status.embeddings_ok] }}</dd></div>
+    <div><dt>Free disk space</dt><dd>{{ status.disk_free_gb }} GB{% if status.disk_free_gb < 2 %} · <b class="error">low: new prints are accepted but wait to be read</b>{% endif %}</dd></div>
+  </dl>
+</section>
+
+<section class="panel">
+  <h2>How to add this printer</h2>
+  <p>The printer is called <b>{{ printer.name }}</b>. Devices on the same network usually find it by themselves.
+     If one does not, add it by address: <code>{{ printer.http_url }}</code> (or <code>{{ printer.ipp_url }}</code>).</p>
+  <div class="howto">
+    <div>
+      <h3>iPhone and iPad</h3>
+      <p>Open what you want to print, tap Share, then Print. Tap Printer and choose {{ printer.name }}. There is nothing to install.</p>
+    </div>
+    <div>
+      <h3>macOS</h3>
+      <p>System Settings → Printers &amp; Scanners → Add Printer, Scanner, or Fax. Pick {{ printer.name }} from the list.
+         If it is not listed, choose the IP tab, enter <code>{{ printer.host }}:{{ printer.port }}</code>, protocol AirPrint or IPP, queue <code>ipp/print</code>.</p>
+    </div>
+    <div>
+      <h3>Windows 10 and 11</h3>
+      <p>Settings → Bluetooth &amp; devices → Printers &amp; scanners → Add device. The network must be set to Private for the printer to be found.
+         If it is not found, choose “Add manually”, then “Select a shared printer by name”, and enter <code>{{ printer.http_url }}</code>.</p>
+    </div>
+    <div>
+      <h3>Android</h3>
+      <p>Open what you want to print, choose Print from the menu, then pick {{ printer.name }} from the printer list (the Default Print Service must be on, which it is on most phones).</p>
+    </div>
+  </div>
+  <p class="muted">This page is at <code>{{ portal }}</code>.</p>
+</section>
+{% endblock %}

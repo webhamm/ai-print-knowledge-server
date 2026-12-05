@@ -1,0 +1,21 @@
+<article class="card" id="job-{{ job.job_id }}"{% if job.unfinished %} hx-get="/ui/jobs/{{ job.job_id }}/card" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+  <a class="thumb" href="/jobs/{{ job.job_id }}" aria-hidden="true" tabindex="-1">
+    {% if job.thumb_url %}<img src="{{ job.thumb_url }}" alt="" loading="lazy">{% else %}<span class="thumb-blank">{{ job.pages or "?" }}<small>page{{ "" if job.pages == 1 else "s" }}</small></span>{% endif %}
+  </a>
+  <div class="card-body">
+    <h2><a href="/jobs/{{ job.job_id }}">{{ job.title or job.job_name or "Untitled" }}</a></h2>
+    {% if job.job_name and job.job_name != job.title %}<p class="meta raw-name">{{ job.job_name }}</p>{% endif %}
+    <p class="meta">
+      {{ job.user or "Unknown user" }} ·
+      {{ job.client_host or job.client_ip or "unknown device" }} ·
+      <time datetime="{{ job.printed_at }}">{{ job.printed_at | when }}</time>
+    </p>
+    <p class="state">
+      <span class="badge badge-{{ job.status }}">{{ job.status_label }}</span>
+      {% if job.progress %}<span class="progress">{{ job.progress }}</span>{% endif %}
+      {% if job.caption_status in ("pending", "partial") %}<span class="badge badge-soft">Describing pictures</span>{% endif %}
+      {% if job.duplicate_of %}<span class="badge badge-soft">Reprint</span>{% endif %}
+    </p>
+    {% if job.status == "failed" and job.error %}<p class="error">{{ job.error }}</p>{% endif %}
+  </div>
+</article>

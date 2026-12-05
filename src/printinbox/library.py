@@ -1,0 +1,256 @@
+"""What the portal, the REST API and the Hermes tools all show: the same
+questions answered once, as plain dictionaries."""
+from __future__ import annotations
+
+import dataclasses
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+
+from . import index, inbox, jobs, layout
+from .config import Settings
+from .parse import derive_title
+
+UNFINISHED = jobs.WORKABLE
+STATUS_LABELS = {
+    "received": "Waiting",
+    "normalizing": "Converting",
+    "parsing": "Reading",
+    "indexing": "Indexing",
+    "ready": "Ready",
+    "ready_degraded": "Ready (text only)",
+    "failed": "Failed",
+}
+_ORIGINAL_RE = re.compile(r"^original\.[a-z0-9]{1,8}$")
+_ASSET_LINK_RE = re.compile(r"asset://(\d{8}T\d{6}Z-[0-9a-f]{8}-[a-z]\d{4})")
+_MIME = {"pdf": "application/pdf", "urf": "image/urf", "pwg": "image/pwg-raster", "jpg": "image/jpeg"}
+
+
+def job_row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row | None:
+    """The job's row, or None for anything that is not the id of a stored job."""
+    if not layout.is_job_id(job_id):
+        return None
+    return conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+
+
+def job_summary(s: Settings, row: sqlite3.Row) -> dict:
+    return {
+        "job_id": row["id"],
+        "job_name": row["job_name"] or "",
+        "title": row["title"] or "",
+        "user": row["user_name"] or "",
+        "client_host": row["client_host"] or "",
+        "client_ip": row["client_ip"] or "",
+        "printed_at": row["received_at"] or "",
+        "pages": row["page_count"] or 0,
+        "status": row["status"],
+        "status_label": STATUS_LABELS.get(row["status"], row["status"]),
+        "caption_status": row["caption_status"],
+        "error": row["error"] or "",
+        "duplicate_of": row["duplicate_of"],
+        "portal_url": f"{s.portal_base_url}/jobs/{row['id']}",
+    }
+
+
+def list_prints(conn: sqlite3.Connection, s: Settings, *, limit: int = 20, offset: int = 0,
+                name_contains: str | None = None, user: str | None = None, date_from: str | None = None,
+                date_to: str | None = None, status: str | None = None) -> dict:
+    """Jobs, newest first."""
+    where, args = [], []
+    if name_contains:
+        like = "%" + name_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append("(title LIKE ? ESCAPE '\\' OR job_name LIKE ? ESCAPE '\\')")
+        args += [like, like]
+    if user:
+        where.append("lower(user_name) = lower(?)")
+        args.append(user)
+    if date_from:
+        where.append("substr(received_at, 1, 10) >= ?")
+        args.append(str(date_from)[:10])
+    if date_to:
+        where.append("substr(received_at, 1, 10) <= ?")
+        args.append(str(date_to)[:10])
+    if status:
+        where.append("status = ?")
+        args.append(status)
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    total = conn.execute(f"SELECT count(*) FROM jobs{clause}", args).fetchone()[0]
+    rows = conn.execute(
+        f"SELECT * FROM jobs{clause} ORDER BY id DESC LIMIT ? OFFSET ?",
+        (*args, max(1, min(int(limit), 200)), max(0, int(offset))),
+    ).fetchall()
+    return {"total": total, "jobs": [job_summary(s, r) for r in rows]}
+
+
+def get_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> dict | None:
+    """Everything known about one job: metadata, stages, events, counts, links."""
+    row = job_row(conn, job_id)
+    if row is None:
+        return None
+    manifest = _manifest(s, job_id)
+    base = s.portal_base_url
+    detail = job_summary(s, row)
+    detail.update(
+        source_format=row["source_format"] or "",
+        size_bytes=row["size_bytes"] or 0,
+        parse_engine=row["parse_engine"] or "",
+        ocr_used=bool(row["ocr_used"]),
+        embed_status=row["embed_status"],
+        attempts=row["attempts"],
+        stages=manifest.get("stages", {}),
+        progress=manifest.get("progress"),
+        events=[dict(e) for e in conn.execute(
+            "SELECT at, stage, level, message FROM events WHERE job_id = ? ORDER BY id", (job_id,))],
+        counts={
+            "chunks": conn.execute("SELECT count(*) FROM chunks WHERE job_id = ?", (job_id,)).fetchone()[0],
+            **{f"{r['kind']}s": r["n"] for r in conn.execute(
+                "SELECT kind, count(*) AS n FROM assets WHERE job_id = ? GROUP BY kind", (job_id,))},
+        },
+        original_url=f"{base}/files/jobs/{job_id}/original",
+        pdf_url=f"{base}/files/jobs/{job_id}/document.pdf",
+        markdown_url=f"{base}/api/v1/jobs/{job_id}/markdown",
+    )
+    return detail
+
+
+def progress_text(s: Settings, job_id: str) -> str:
+    """"page 40 of 312" while a long document is being read, else ""."""
+    progress = _manifest(s, job_id).get("progress") or {}
+    if progress.get("total"):
+        return f"page {progress.get('done', 0)} of {progress['total']}"
+    return ""
+
+
+def original_file(s: Settings, job_id: str) -> tuple[Path, str, str] | None:
+    """(path, media type, download name) of what the client sent. The path comes
+    from the validated id alone, never from the request or a stored string."""
+    job_dir = layout.job_dir(s, job_id)
+    name = str(_manifest(s, job_id).get("original", ""))
+    if not _ORIGINAL_RE.match(name):
+        found = sorted(p.name for p in job_dir.glob("original.*") if _ORIGINAL_RE.match(p.name))
+        name = found[0] if found else ""
+    path = job_dir / name
+    if not name or not path.is_file() or path.is_symlink():
+        return None
+    ext = name.rsplit(".", 1)[1]
+    return path, _MIME.get(ext, "application/octet-stream"), ext
+
+
+def document_pdf(s: Settings, job_id: str) -> Path | None:
+    path = layout.job_dir(s, job_id) / "document.pdf"
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def download_name(row: sqlite3.Row, ext: str) -> str:
+    """A tidy file name from what the client called the job."""
+    stem = derive_title(row["job_name"] or "", "") if row["job_name"] else (row["title"] or "")
+    stem = re.sub(r"[^\w .()-]+", "_", stem).strip(" .") or row["id"]
+    return f"{stem[:80]}.{ext}"
+
+
+def read_markdown(s: Settings, job_id: str, *, resolve: bool = False) -> str | None:
+    """document.md; with `resolve`, asset:// links become portal URLs."""
+    path = layout.job_dir(s, job_id) / "document.md"
+    if not path.is_file():
+        return None
+    text = path.read_text()
+    return resolve_asset_links(text, s.portal_base_url) if resolve else text
+
+
+def resolve_asset_links(markdown: str, base_url: str = "") -> str:
+    return _ASSET_LINK_RE.sub(lambda m: f"{base_url}/files/assets/{m.group(1)}", markdown)
+
+
+def list_chunks(conn: sqlite3.Connection, job_id: str) -> list[dict]:
+    return [
+        {"chunk_id": r["id"], "seq": r["seq"], "kind": r["kind"], "page_start": r["page_start"],
+         "page_end": r["page_end"], "heading": r["heading_path"] or "", "content": r["content"],
+         "asset_id": r["asset_id"]}
+        for r in conn.execute("SELECT * FROM chunks WHERE job_id = ? ORDER BY kind != 'text', seq, id", (job_id,))
+    ]
+
+
+def asset_dict(s: Settings, row: sqlite3.Row) -> dict:
+    return {
+        "asset_id": row["id"], "job_id": row["job_id"], "kind": row["kind"], "page": row["page_no"],
+        "caption": row["caption"] or "", "description": row["description"] or "",
+        "visible_text": row["visible_text"] or "", "image_kind": row["image_kind"] or "",
+        "caption_status": row["caption_status"], "width": row["width"], "height": row["height"],
+        "url": f"{s.portal_base_url}/files/assets/{row['id']}",
+    }
+
+
+def list_assets(conn: sqlite3.Connection, s: Settings, job_id: str, kind: str | None = None) -> list[dict]:
+    sql, args = "SELECT * FROM assets WHERE job_id = ?", [job_id]
+    if kind:
+        sql += " AND kind = ?"
+        args.append(kind)
+    return [asset_dict(s, r) for r in conn.execute(sql + " ORDER BY kind, seq", args)]
+
+
+def search(conn: sqlite3.Connection, s: Settings, query: str, **filters) -> dict:
+    """`index.search` as the dictionary every caller returns."""
+    result = index.search(conn, s, query, **filters)
+    return {"mode": result.mode, "results": [dataclasses.asdict(h) for h in result.hits]}
+
+
+def status(conn: sqlite3.Connection, s: Settings) -> dict:
+    marks = ",".join("?" * len(UNFINISHED))
+    waiting = conn.execute(f"SELECT count(*) FROM jobs WHERE status IN ({marks})", UNFINISHED).fetchone()[0]
+    processing = conn.execute(
+        f"SELECT count(*) FROM jobs WHERE status IN ({marks}) AND locked_by IS NOT NULL", UNFINISHED).fetchone()[0]
+    meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    try:
+        free = shutil.disk_usage(s.data_dir if s.data_dir.exists() else s.data_dir.parent).free
+    except OSError:
+        free = 0
+
+    def flag(key: str) -> bool | None:
+        return None if key not in meta else meta[key] == "1"
+
+    return {
+        "queue_depth": len(inbox.scan(s)) + waiting,
+        "processing": processing,
+        "failed": conn.execute("SELECT count(*) FROM jobs WHERE status = 'failed'").fetchone()[0],
+        "total_jobs": conn.execute("SELECT count(*) FROM jobs").fetchone()[0],
+        "last_job_at": conn.execute("SELECT max(received_at) FROM jobs").fetchone()[0],
+        "vision_ok": flag("vision_ok"),
+        "embeddings_ok": flag("embeddings_ok"),
+        "disk_free_gb": round(free / 2**30, 1),
+        "worker_seen_at": meta.get("worker_seen_at"),
+    }
+
+
+def delete_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
+    """Remove a job: its rows (chunks, assets, events, vectors) and its folder."""
+    if job_row(conn, job_id) is None:
+        return False
+    conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+    conn.commit()
+    shutil.rmtree(layout.job_dir(s, job_id), ignore_errors=True)
+    shutil.rmtree(layout.failed_dir(s) / job_id, ignore_errors=True)
+    return True
+
+
+def reprocess_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
+    """Forget every stage's result and queue the job again from its original file."""
+    if job_row(conn, job_id) is None:
+        return False
+    job_dir = layout.job_dir(s, job_id)
+    manifest = _manifest(s, job_id)
+    if manifest:
+        manifest["stages"] = {}
+        manifest.pop("progress", None)
+        manifest.pop("error", None)
+        jobs.write_manifest(job_dir, manifest)
+    jobs.retry(conn, s, job_id)
+    return True
+
+
+def _manifest(s: Settings, job_id: str) -> dict:
+    try:
+        data = jobs.read_manifest(layout.job_dir(s, job_id))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}

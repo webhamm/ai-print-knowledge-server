@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
+{% block main %}
+<header class="job-head"{% if job.unfinished %} hx-get="/jobs/{{ job.job_id }}" hx-trigger="every 5s" hx-select="main"{% endif %}>
+  <h1>{{ job.title or job.job_name or "Untitled" }}</h1>
+  <p class="state">
+    <span class="badge badge-{{ job.status }}">{{ job.status_label }}</span>
+    {% if job.progress %}<span class="progress">{{ job.progress }}</span>{% endif %}
+    {% if job.duplicate_of %}<a class="badge badge-soft" href="/jobs/{{ job.duplicate_of }}">Reprint of an earlier job</a>{% endif %}
+  </p>
+  {% if job.status == "failed" and job.error %}<p class="error">{{ job.error }}</p>{% endif %}
+</header>
+
+<section class="panel">
+  <dl class="facts">
+    <div><dt>Sent as</dt><dd>{{ job.job_name or "(no name)" }}</dd></div>
+    <div><dt>Printed by</dt><dd>{{ job.user or "Unknown" }}</dd></div>
+    <div><dt>From</dt><dd>{{ job.client_host or job.client_ip or "Unknown device" }}{% if job.client_host and job.client_ip %} ({{ job.client_ip }}){% endif %}</dd></div>
+    <div><dt>When</dt><dd><time datetime="{{ job.printed_at }}">{{ job.printed_at | when }}</time></dd></div>
+    <div><dt>Pages</dt><dd>{{ job.pages or "?" }}</dd></div>
+    <div><dt>Format</dt><dd>{{ job.source_format }} · {{ "{:,}".format(job.size_bytes) }} bytes</dd></div>
+    {% if job.parse_engine %}<div><dt>Read with</dt><dd>{{ "layout analysis" if job.parse_engine == "docling" else "plain text only" }}{% if job.ocr_used %}, text recognised from the image{% endif %}</dd></div>{% endif %}
+  </dl>
+  <p class="actions">
+    {% if has_original %}<a class="button" href="/files/jobs/{{ job.job_id }}/original">Download original</a>{% endif %}
+    {% if has_pdf %}<a class="button" href="/files/jobs/{{ job.job_id }}/document.pdf">Open PDF</a>{% endif %}
+    {% if text_html %}<a class="button" href="/api/v1/jobs/{{ job.job_id }}/markdown">Markdown</a>{% endif %}
+    {% block export_buttons %}{% endblock %}
+  </p>
+  {% if admin %}
+  <div class="actions admin">
+    <form method="post" action="/jobs/{{ job.job_id }}/reprocess"><button type="submit">Reprocess</button></form>
+    <form method="post" action="/jobs/{{ job.job_id }}/delete" data-confirm="Delete this print and everything made from it?"><button type="submit" class="danger">Delete</button></form>
+  </div>
+  {% endif %}
+</section>
+
+<nav class="tabs">
+  <a href="#text">Text</a>
+  {% block tab_links %}{% endblock %}
+  <a href="#original">Original</a>
+  <a href="#history">History</a>
+</nav>
+
+<section class="panel" id="text">
+  <h2>Text</h2>
+  {% if text_html %}<div class="document">{{ text_html }}</div>
+  {% elif job.unfinished %}<p class="muted">The text will appear here when the document has been read.</p>
+  {% else %}<p class="muted">No text was found in this document.</p>{% endif %}
+</section>
+
+{% block tab_sections %}{% endblock %}
+
+<section class="panel" id="original">
+  <h2>Original</h2>
+  {% if has_pdf %}
+  <object class="pdf" data="/files/jobs/{{ job.job_id }}/document.pdf" type="application/pdf">
+    <p><a href="/files/jobs/{{ job.job_id }}/document.pdf">Open the PDF</a></p>
+  </object>
+  {% elif has_original %}<p><a href="/files/jobs/{{ job.job_id }}/original">Download the original file</a></p>
+  {% else %}<p class="muted">The original file is not available.</p>{% endif %}
+</section>
+
+<section class="panel" id="history">
+  <h2>History</h2>
+  <ol class="timeline">
+    {% for event in job.events %}
+    <li class="level-{{ event.level }}"><time datetime="{{ event.at }}">{{ event.at | when }}</time> <b>{{ event.stage }}</b> {{ event.message }}</li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

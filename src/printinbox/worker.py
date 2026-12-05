@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 POLL_SECONDS = 2.0
 HEARTBEAT_SECONDS = 30.0
 RETRY_DELAY_SECONDS = 60.0
+ALIVE_SECONDS = 10.0        # how often the worker notes that it is running (shown on the status page)
 
 
 def run(s: Settings, *, once: bool = False) -> None:
@@ -30,8 +31,13 @@ def run(s: Settings, *, once: bool = False) -> None:
     db.migrate(conn, embed_dim=s.embed_dim)
     clients = ClientMap(layout.logs_dir(s) / "ippeveprinter.log", layout.logs_dir(s) / "clientmap.json")
     waiting: dict[str, float] = {}      # job id → earliest time for its next try
+    seen_at = 0.0
     try:
         while True:
+            if time.monotonic() - seen_at >= ALIVE_SECONDS or not seen_at:
+                conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('worker_seen_at', ?)", (jobs.now_iso(),))
+                conn.commit()
+                seen_at = time.monotonic()
             intake_all(conn, s, clients)
             jobs.fail_exhausted(conn, s)
             now = time.monotonic()

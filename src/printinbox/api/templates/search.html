@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ q or "Search" }} · Print Inbox{% endblock %}
+{% block main %}
+{% if not q.strip() %}
+<p class="empty">Type a few words above to search the text and pictures of everything that was printed.</p>
+{% elif not groups %}
+<p class="empty">No matches for “{{ q }}”.</p>
+{% else %}
+<p class="count">{{ count }} match{{ "" if count == 1 else "es" }} in {{ groups | length }} document{{ "" if groups | length == 1 else "s" }}{% if mode == "keyword" %} · matching words only{% endif %}</p>
+{% for group in groups %}
+<section class="panel result">
+  <h2><a href="/jobs/{{ group.job_id }}">{{ group.title or "Untitled" }}</a></h2>
+  <p class="meta">{{ group.user or "Unknown user" }} · <time datetime="{{ group.printed_at }}">{{ group.printed_at | when }}</time></p>
+  <ul class="hits">
+    {% for hit in group.hits %}
+    <li>
+      <a class="where" href="/jobs/{{ group.job_id }}#text">Page {{ hit.page }}{% if hit.heading %} · {{ hit.heading }}{% endif %}</a>
+      {% for asset in hit.assets if asset.kind in ("figure", "page") %}<a href="{{ asset.url }}"><img class="hit-image" src="/files/assets/{{ asset.asset_id }}?w=320" alt="{{ asset.caption }}" loading="lazy"></a>{% endfor %}
+      <p class="snippet">{{ hit.snippet }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

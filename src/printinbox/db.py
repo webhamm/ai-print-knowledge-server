@@ -123,11 +123,15 @@ _SCHEMA_V1 = [
 ]
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """Open the index: WAL, a 5 s busy wait, foreign keys, vectors, rows by name."""
+def connect(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open the index: WAL, a 5 s busy wait, foreign keys, vectors, rows by name.
+
+    The web app passes check_same_thread=False: a request's connection is
+    opened and used on different pool threads, never by two at once.
+    """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=5.0)
+    conn = sqlite3.connect(db_path, timeout=5.0, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.enable_load_extension(True)
     try:
