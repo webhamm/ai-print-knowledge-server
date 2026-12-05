@@ -1,4 +1,4 @@
-"""One job through its stages: normalize → parse → chunk and index.
+"""One job through its stages: normalize → parse → render → chunk and index.
 
 Each stage records itself in `job.json` and is skipped when its output is
 already there, so a retry after a crash carries on instead of starting over.
@@ -13,16 +13,19 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import index, jobs, layout, normalize
+from . import assets, index, jobs, layout, normalize, render
 from .chunk import chunk_blocks
 from .config import Settings
 from .jobs import write_manifest  # noqa: F401  (the manifest is written through here)
-from .parse import Block, PageInfo, ParsedDoc, ParseError, Table, parse_pdf
+from .markdown import link_assets
+from .parse import Block, Figure, PageInfo, ParsedDoc, ParseError, Table, blocks_to_markdown, parse_pdf
 
 log = logging.getLogger(__name__)
 
 READY = ("ready", "ready_degraded")
-_PARSE_OUTPUTS = ("document.md", "parsed.json", "docling.json")
+_PARSE_FILES = ("parsed.json", "docling.json")      # what a reprint takes over from the first print,
+_PARSE_FOLDERS = ("tables", "figures")              # besides writing its own document.md
+_ASSET_KINDS = ("page", "thumb", "figure", "table")
 
 
 def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
@@ -36,6 +39,7 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
     try:
         _normalize(conn, job, job_dir, manifest)
         parsed = _parse(conn, s, job, job_dir, manifest)
+        _render(conn, job_id, job_dir, manifest, parsed)
         _index(conn, job_id, job_dir, manifest, parsed)
     except (ParseError, normalize.UnsupportedFormat, normalize.RasterError) as exc:
         # Nothing a retry could fix: say why and keep the original for download.
@@ -52,12 +56,15 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
 
 def load_parsed(job_dir: Path) -> ParsedDoc:
     """The parse result saved beside the document, as the stages after parsing need it."""
-    data = json.loads((Path(job_dir) / "parsed.json").read_text())
+    job_dir = Path(job_dir)
+    data = json.loads((job_dir / "parsed.json").read_text())
+    blocks = [Block(**b) for b in data["blocks"]]
     return ParsedDoc(
-        markdown=(Path(job_dir) / "document.md").read_text(),
-        blocks=[Block(**b) for b in data["blocks"]],
+        markdown=blocks_to_markdown(blocks),
+        blocks=blocks,
         pages=[PageInfo(**p) for p in data["pages"]],
-        figures=[],
+        figures=[Figure(f["seq"], f["page_no"], tuple(f["bbox"]), job_dir / f["path"], f["width"], f["height"],
+                        f.get("text", "")) for f in data.get("figures", [])],
         tables=[Table(t["seq"], t["page_no"], tuple(t["bbox"]), Path(job_dir) / t["csv_path"], t["markdown"])
                 for t in data["tables"]],
         engine=data["engine"],
@@ -93,9 +100,13 @@ def _parse(conn, s: Settings, job, job_dir: Path, manifest: dict) -> ParsedDoc:
     if _done(manifest, "parse") and all((job_dir / n).is_file() for n in ("document.md", "parsed.json")):
         return load_parsed(job_dir)
     jobs.set_status(conn, job["id"], "parsing")
+    for folder in _PARSE_FOLDERS:          # nothing from an earlier run may linger
+        shutil.rmtree(job_dir / folder, ignore_errors=True)
     reused = _copy_from_first_print(conn, s, job, job_dir)
     if reused:
         parsed = load_parsed(job_dir)
+        # The same text, with the picture links pointing at this job's own copies.
+        _write_atomic(job_dir / "document.md", link_assets(parsed.markdown, parsed.figures, job["id"]))
         message, level = f"same file as {reused}; its parse was reused", "info"
     else:
         def progress(done: int, total: int) -> None:
@@ -104,9 +115,10 @@ def _parse(conn, s: Settings, job, job_dir: Path, manifest: dict) -> ParsedDoc:
 
         parsed = parse_pdf(job_dir / "document.pdf", job_dir, job_name=job["job_name"] or "",
                            force_ocr=bool(manifest.get("raster_origin")), s=s, progress=progress)
-        _save_parsed(job_dir, parsed)
+        _save_parsed(job_dir, parsed, job["id"])
         if parsed.engine == "docling":
-            message, level = f"{len(parsed.pages)} page(s), {len(parsed.tables)} table(s)", "info"
+            message = f"{len(parsed.pages)} page(s), {len(parsed.tables)} table(s), {len(parsed.figures)} picture(s)"
+            level = "info"
         else:
             message, level = f"layout parsing failed, plain text used instead ({parsed.note})", "warning"
     ocr_used = any(p.ocr_used for p in parsed.pages)
@@ -122,6 +134,38 @@ def _parse(conn, s: Settings, job, job_dir: Path, manifest: dict) -> ParsedDoc:
     return parsed
 
 
+def _render(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) -> None:
+    """Page pictures and thumbnails, then every asset of the job into the index."""
+    marks = ",".join("?" * len(_ASSET_KINDS))
+    listed = manifest.get("assets")
+    if _done(manifest, "render") and listed is not None and all((job_dir / a["path"]).is_file() for a in listed):
+        stored = conn.execute(f"SELECT count(*) FROM assets WHERE job_id = ? AND kind IN ({marks})",
+                              (job_id, *_ASSET_KINDS)).fetchone()[0]
+        if stored != len(listed):
+            # The index lost them; the files and the manifest still have everything.
+            conn.execute(f"DELETE FROM assets WHERE job_id = ? AND kind IN ({marks})", (job_id, *_ASSET_KINDS))
+            assets.register(conn, job_id, assets.from_manifest(listed))
+        return
+
+    def progress(done: int, total: int) -> None:
+        if done % 10 == 0 and done < total:
+            manifest["progress"] = {"stage": "render", "done": done, "total": total}
+            jobs.write_manifest(job_dir, manifest)
+
+    records = render.render_pages(job_dir / "document.pdf", job_dir, progress=progress)
+    pages = len(records) // 2
+    records += [assets.record_for_file(job_dir, "figure", f.page_no, f.seq, width=f.width, height=f.height,
+                                       bbox=f.bbox) for f in parsed.figures]
+    records += [assets.record_for_file(job_dir, "table", t.page_no, t.seq, bbox=t.bbox) for t in parsed.tables]
+    conn.execute(f"DELETE FROM assets WHERE job_id = ? AND kind IN ({marks})", (job_id, *_ASSET_KINDS))
+    assets.register(conn, job_id, records)
+    manifest["assets"] = assets.to_manifest(records)
+    manifest.pop("progress", None)
+    _mark(manifest, job_dir, "render", pages=pages)
+    jobs.add_event(conn, job_id, "render", "info",
+                   f"{pages} page picture(s), {len(parsed.figures)} figure(s), {len(parsed.tables)} table file(s)")
+
+
 def _index(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) -> None:
     stored = conn.execute(
         "SELECT count(*) FROM chunks WHERE job_id = ? AND kind IN ('text', 'table')", (job_id,)).fetchone()[0]
@@ -134,7 +178,7 @@ def _index(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) 
     jobs.add_event(conn, job_id, "index", "info", f"{len(chunks)} chunk(s) searchable")
 
 
-def _save_parsed(job_dir: Path, parsed: ParsedDoc) -> None:
+def _save_parsed(job_dir: Path, parsed: ParsedDoc, job_id: str) -> None:
     data = {
         "engine": parsed.engine,
         "title": parsed.title,
@@ -144,10 +188,13 @@ def _save_parsed(job_dir: Path, parsed: ParsedDoc) -> None:
         "tables": [{"seq": t.seq, "page_no": t.page_no, "bbox": list(t.bbox),
                     "csv_path": str(t.csv_path.relative_to(job_dir)), "markdown": t.markdown}
                    for t in parsed.tables],
+        "figures": [{"seq": f.seq, "page_no": f.page_no, "bbox": list(f.bbox),
+                     "path": str(f.path.relative_to(job_dir)), "width": f.width, "height": f.height, "text": f.text}
+                    for f in parsed.figures],
         "layer_chars": parsed.layer_chars,
     }
     _write_atomic(job_dir / "parsed.json", json.dumps(data))
-    _write_atomic(job_dir / "document.md", parsed.markdown)
+    _write_atomic(job_dir / "document.md", link_assets(parsed.markdown, parsed.figures, job_id))
 
 
 def _copy_from_first_print(conn, s: Settings, job, job_dir: Path) -> str | None:
@@ -161,13 +208,14 @@ def _copy_from_first_print(conn, s: Settings, job, job_dir: Path) -> str | None:
     source = layout.job_dir(s, first_id)
     if not all((source / n).is_file() for n in ("document.md", "parsed.json")):
         return None
-    for name in _PARSE_OUTPUTS:
+    for name in _PARSE_FILES:
         if (source / name).is_file():
             tmp = job_dir / f".{name}.tmp"
             shutil.copyfile(source / name, tmp)
             os.replace(tmp, job_dir / name)
-    if (source / "tables").is_dir():
-        shutil.copytree(source / "tables", job_dir / "tables", dirs_exist_ok=True)
+    for folder in _PARSE_FOLDERS:
+        if (source / folder).is_dir():
+            shutil.copytree(source / folder, job_dir / folder, dirs_exist_ok=True)
     return first_id
 
 

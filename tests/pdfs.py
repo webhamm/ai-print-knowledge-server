@@ -13,10 +13,12 @@ TESTPAGE_HTML = """
   body { font-family: 'DejaVu Sans', sans-serif; font-size: 12pt }
   table { border-collapse: collapse; margin-top: 1em }
   th, td { border: 1px solid #000; padding: 6px 14px; text-align: left }
+  img { display: block; width: 12cm; margin: 1em 0 }
 </style></head><body>
 <h1>Print Inbox Check</h1>
 <p>PRINT INBOX TEST PAGE 7391. This page is used to check that printed text
 is captured exactly and can be found again by searching for its words.</p>
+<img src="CHART_SRC" alt="">
 <h2>Order summary</h2>
 <table>
   <tr><th>Item</th><th>Qty</th><th>Price</th></tr>
@@ -54,8 +56,46 @@ def html_to_pdf(html: str, path: Path) -> Path:
     return path
 
 
+def data_uri(png: bytes) -> str:
+    import base64
+
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
 def testpage(path: Path) -> Path:
-    return html_to_pdf(TESTPAGE_HTML, path)
+    """One Letter page: a heading, the 7391 sentence, a bar chart, then a three-column table."""
+    return html_to_pdf(TESTPAGE_HTML.replace("CHART_SRC", data_uri(chart_png())), path)
+
+
+def logo_png(width: int = 300, height: int = 120) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (width, height), (250, 250, 250))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([12, 14, 104, 106], fill=(200, 40, 40))
+    draw.rectangle([120, 30, width - 14, 90], fill=(30, 60, 120))
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
+    draw.text((134, 38), "ACME", fill="white", font=font)
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def logos(path: Path, count: int = 3) -> Path:
+    """`count` pages that each start with the same company logo."""
+    src = data_uri(logo_png())
+    pages = "".join(
+        f'<section style="page-break-after: always"><img src="{src}" style="width: 6cm" alt="">'
+        f"<h2>Notice {n}</h2><p>This is notice number {n} from the company. Marker LOGODOC{n:04d}. "
+        "Please keep it with your records until the end of the year.</p></section>"
+        for n in range(1, count + 1)
+    )
+    html = (
+        "<html><head><style>@page { size: Letter; margin: 2cm } "
+        "body { font-family: 'DejaVu Sans', sans-serif; font-size: 12pt }</style></head>"
+        f"<body>{pages}</body></html>"
+    )
+    return html_to_pdf(html, path)
 
 
 def headings(path: Path) -> Path:

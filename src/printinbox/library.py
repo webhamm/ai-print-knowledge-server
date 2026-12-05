@@ -122,6 +122,13 @@ def progress_text(s: Settings, job_id: str) -> str:
     return ""
 
 
+def thumb_url(s: Settings, job_id: str) -> str:
+    """Portal path of the first page's small picture, or "" before it has been made."""
+    if (layout.job_dir(s, job_id) / "thumbs" / "p0001.webp").is_file():
+        return f"/files/assets/{layout.asset_id(job_id, 'thumb', 1)}"
+    return ""
+
+
 def original_file(s: Settings, job_id: str) -> tuple[Path, str, str] | None:
     """(path, media type, download name) of what the client sent. The path comes
     from the validated id alone, never from the request or a stored string."""

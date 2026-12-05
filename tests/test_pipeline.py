@@ -51,15 +51,16 @@ def test_process_job_writes_everything(s, conn, clients, testpage_pdf):
     assert r["parse_engine"] == "docling" and r["ocr_used"] == 0
     job_dir = layout.job_dir(s, job_id)
     names = {p.name for p in job_dir.iterdir()}
-    assert {"original.pdf", "document.pdf", "document.md", "docling.json", "job.json", "parsed.json", "tables"} <= names
+    assert {"original.pdf", "document.pdf", "document.md", "docling.json", "job.json", "parsed.json", "tables",
+            "figures", "pages", "thumbs"} <= names
     assert (job_dir / "document.pdf").read_bytes() == testpage_pdf.read_bytes()
     assert "PRINT INBOX TEST PAGE 7391" in (job_dir / "document.md").read_text()
     manifest = jobs.read_manifest(job_dir)
     assert manifest["title"] == "Print Inbox Check" and manifest["page_count"] == 1
     assert {k: v["status"] for k, v in manifest["stages"].items()} == {
-        "normalize": "done", "parse": "done", "index": "done"}
+        "normalize": "done", "parse": "done", "render": "done", "index": "done"}
     stages = [e["stage"] for e in conn.execute("SELECT stage FROM events WHERE job_id = ? ORDER BY id", (job_id,))]
-    assert stages == ["intake", "normalize", "parse", "index"]
+    assert stages == ["intake", "normalize", "parse", "render", "index"]
     hit = index.search(conn, s, "7391").hits[0]
     assert hit.job_id == job_id and hit.page == 1
 
@@ -68,13 +69,15 @@ def test_stage_outputs_not_recomputed(s, conn, clients, testpage_pdf, monkeypatc
     job_id = take_in(conn, s, clients, testpage_pdf)
     pipeline.process_job(conn, s, job_id)
     job_dir = layout.job_dir(s, job_id)
-    before = {n: (job_dir / n).stat().st_mtime_ns for n in ("document.pdf", "document.md", "docling.json")}
+    before = {n: (job_dir / n).stat().st_mtime_ns for n in (
+        "document.pdf", "document.md", "docling.json", "pages/p0001.webp", "thumbs/p0001.webp", "figures/f0001.png")}
 
     def must_not_run(*a, **k):
         raise AssertionError("stage ran again")
 
     monkeypatch.setattr(pipeline, "parse_pdf", must_not_run)
     monkeypatch.setattr(pipeline.normalize, "normalize", must_not_run)
+    monkeypatch.setattr(pipeline.render, "render_pages", must_not_run)
     pipeline.process_job(conn, s, job_id)
     assert before == {n: (job_dir / n).stat().st_mtime_ns for n in before}
     assert row(conn, job_id)["status"] == "ready"
@@ -104,7 +107,9 @@ def test_duplicate_reuses_parse(s, conn, clients, testpage_pdf, monkeypatch):
     assert len(calls) == 1
     assert row(conn, first)["status"] == row(conn, second)["status"] == "ready"
     assert row(conn, second)["title"] == "Print Inbox Check"
-    assert (layout.job_dir(s, second) / "document.md").read_text() == (layout.job_dir(s, first) / "document.md").read_text()
+    # The same text; each print links to its own copy of the picture.
+    assert (layout.job_dir(s, second) / "document.md").read_text() == (
+        layout.job_dir(s, first) / "document.md").read_text().replace(first, second)
     assert (layout.job_dir(s, second) / "tables" / "t0001.csv").exists()
     assert [h.job_id for h in index.search(conn, s, "7391").hits] == [first]
     assert len(index.search(conn, s, "7391", include_duplicates=True).hits) == 2

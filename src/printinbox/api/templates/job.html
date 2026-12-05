@@ -36,11 +36,27 @@
 </section>
 
 <nav class="tabs">
+  {% if pages %}<a href="#pages">Pages</a>{% endif %}
   <a href="#text">Text</a>
+  {% if figures %}<a href="#images">Images</a>{% endif %}
   {% block tab_links %}{% endblock %}
   <a href="#original">Original</a>
   <a href="#history">History</a>
 </nav>
+
+{% if pages %}
+<section class="panel" id="pages">
+  <h2>Pages</h2>
+  <div class="gallery">
+    {% for page in pages %}
+    <a href="/files/assets/{{ page.asset_id }}" title="Open page {{ page.page }}">
+      <img src="/files/assets/{{ page.thumb_id }}" alt="Page {{ page.page }}" loading="lazy">
+      <span>{{ page.page }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <section class="panel" id="text">
   <h2>Text</h2>
@@ -48,6 +64,24 @@
   {% elif job.unfinished %}<p class="muted">The text will appear here when the document has been read.</p>
   {% else %}<p class="muted">No text was found in this document.</p>{% endif %}
 </section>
+
+{% if figures %}
+<section class="panel" id="images">
+  <h2>Images</h2>
+  <div class="figures">
+    {% for figure in figures %}
+    <figure id="asset-{{ figure.asset_id }}">
+      <a href="/files/assets/{{ figure.asset_id }}"><img src="/files/assets/{{ figure.asset_id }}?w=640" alt="{{ figure.caption }}" loading="lazy"></a>
+      <figcaption>
+        <b>{{ figure.caption or "Picture" }}</b> <span class="muted">page {{ figure.page }} · {{ figure.width }} × {{ figure.height }}</span>
+        {% if figure.description %}<p>{{ figure.description }}</p>{% endif %}
+        {% if figure.visible_text %}<p class="muted">Text in the picture: {{ figure.visible_text }}</p>{% endif %}
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 {% block tab_sections %}{% endblock %}
 

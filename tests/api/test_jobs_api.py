@@ -47,9 +47,10 @@ def test_job_detail_api(lib):
     job = lib.client.get(f"/api/v1/jobs/{lib.job_id}").json()
     assert job["job_id"] == lib.job_id and job["parse_engine"] == "docling"
     assert job["source_format"] == "application/pdf" and job["size_bytes"] == len(lib.original)
-    assert [e["stage"] for e in job["events"]] == ["intake", "normalize", "parse", "index"]
+    assert [e["stage"] for e in job["events"]] == ["intake", "normalize", "parse", "render", "index"]
     assert job["stages"]["parse"]["status"] == "done"
     assert job["counts"]["chunks"] >= 2
+    assert (job["counts"]["pages"], job["counts"]["figures"], job["counts"]["tables"]) == (1, 1, 1)
     assert job["original_url"] == f"http://printhost.local:8630/files/jobs/{lib.job_id}/original"
 
 

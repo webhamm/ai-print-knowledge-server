@@ -73,10 +73,12 @@ def chunk_blocks(blocks: list[Block]) -> list[Chunk]:
             flush()
             for piece in _split_table(block.text):
                 add("table", piece, block.page_no, block.page_no, asset_kind="table", asset_seq=block.ref_seq)
-        elif block.kind == "figure":
-            if block.ref_seq is not None:
-                links.append(("figure", block.ref_seq))
+        elif block.kind == "figure" and block.ref_seq is None:
+            continue
         else:
+            if block.kind == "figure":
+                # The picture is linked to the text around it; words read inside it are searchable there.
+                links.append(("figure", block.ref_seq))
             for piece in _split_text(block.text):
                 size = sum(len(b.text) + 2 for b in buffer)
                 if buffer and size + len(piece) > TARGET_CHARS:

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from PIL import Image
 
 from .config import Settings
@@ -29,6 +30,14 @@ BLANK_INK = 0.005            # under this share of dark pixels a page is blank
 _INK_LEVEL = 200             # a pixel darker than this (0 black, 255 white) counts as ink
 _NOISE_CHARS = 3             # fewer letters and digits than this on a blank picture page is scanner noise
 _WINDOW_TIMEOUT = 120 + 30 * WINDOW_PAGES
+FIGURE_MAX_SIDE = 2000       # px; a larger embedded picture is stored smaller
+_FIGURE_MIN_PX = 32          # a picture smaller than this either way is decoration, not a figure
+_FIGURE_MIN_AREA = 0.002     # ... and so is one under this share of the page
+_FIGURE_DPI = 200            # resolution of a figure cut out of the page picture
+_BACKGROUND = 0.85           # an embedded picture covering this share of the page is the page itself (a scan)
+_MAX_FIGURES = 9999          # asset ids have four digits
+_MAX_EMBEDDED = 40           # embedded pictures looked at per page
+_MAX_OBJECT_PX = 40_000_000  # an embedded picture with more pixels is cut from the page picture instead
 
 
 class ParseError(Exception):
@@ -61,6 +70,7 @@ class Figure:
     path: Path
     width: int
     height: int
+    text: str = ""           # words read inside the picture, until a caption replaces them
 
 
 @dataclass
@@ -252,8 +262,8 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
     langs = tuple(x for x in re.split(r"[+,\s]+", s.ocr_langs) if x) or ("eng",)
     sizes = {p.page_no: (p.width, p.height) for p in scan}
     blocks: list[Block] = []
+    boxes: list[tuple] = []          # where each block sits on its page, as fractions
     tables: list[Table] = []
-    coverage: dict[int, float] = {}
     written: list[Path] = []
     tmp_json = out_dir / ".docling.json.tmp"
     started = time.monotonic()
@@ -267,20 +277,24 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
                 if time.monotonic() - started > _time_allowance(total):
                     raise _Overrun(f"parsing passed its time allowance of {_time_allowance(total):.0f} s")
                 window = _convert_window(pdf, first, last, langs=langs, force_ocr=ocr)
-                _collect(window, sizes, out_dir, blocks, tables, coverage, written)
+                _collect(window, sizes, out_dir, blocks, boxes, tables, written)
                 fh.write("," if n else "")
                 json.dump({"pages": [first, last], "document": window.export_to_dict()}, fh)
                 del window
                 if progress:
                     progress(last, total)
             fh.write("]}")
+        blocks, boxes = _drop_noise(blocks, boxes, scan)
+        figures = _extract_figures(pdf, out_dir, blocks, boxes, written)
         os.replace(tmp_json, out_dir / "docling.json")
     except BaseException:
         for path in [tmp_json, *written]:
             path.unlink(missing_ok=True)
         raise
 
-    blocks = _drop_noise(blocks, scan)
+    coverage: dict[int, float] = {}
+    for f in figures:
+        coverage[f.page_no] = coverage.get(f.page_no, 0.0) + _area(f.bbox)
     _promote_first_heading(blocks)
     chars: dict[int, int] = {}
     for b in blocks:
@@ -293,7 +307,7 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
         for p in scan
     ]
     markdown = blocks_to_markdown(blocks)
-    return ParsedDoc(markdown, blocks, pages, [], tables, "docling", derive_title(job_name, markdown),
+    return ParsedDoc(markdown, blocks, pages, figures, tables, "docling", derive_title(job_name, markdown),
                      layer_chars={p.page_no: p.layer_chars for p in scan})
 
 
@@ -310,7 +324,7 @@ def _windows(needs_ocr: list[bool]) -> list[tuple[int, int, bool]]:
     return windows
 
 
-def _drop_noise(blocks: list[Block], scan: list[_PageScan]) -> list[Block]:
+def _drop_noise(blocks: list[Block], boxes: list[tuple], scan: list[_PageScan]) -> tuple[list[Block], list[tuple]]:
     """A blank picture page yields nothing: a few stray marks that recognition
     turned into characters are dropped. Text from a text layer is never dropped,
     and neither is a short real note."""
@@ -320,13 +334,19 @@ def _drop_noise(blocks: list[Block], scan: list[_PageScan]) -> list[Block]:
         found = sum(ch.isalnum() for b in blocks if b.page_no == page_no for ch in b.text)
         if found < _NOISE_CHARS:
             noisy.add(page_no)
-    return [b for b in blocks if b.page_no not in noisy]
+    kept = [(b, box) for b, box in zip(blocks, boxes) if b.page_no not in noisy]
+    return [b for b, _ in kept], [box for _, box in kept]
 
 
 def _collect(window, sizes: dict[int, tuple[float, float]], out_dir: Path, blocks: list[Block],
-             tables: list[Table], coverage: dict[int, float], written: list[Path]) -> None:
+             boxes: list[tuple], tables: list[Table], written: list[Path]) -> None:
     """Append one Docling window's items to the running lists, in reading order."""
     last_page = min(window.pages) if window.pages else 1
+
+    def add(block: Block, prov) -> None:
+        blocks.append(block)
+        boxes.append(_fractions(prov, sizes.get(block.page_no)))
+
     for item, _depth in window.iterate_items():
         prov = item.prov[0] if getattr(item, "prov", None) else None
         page_no = prov.page_no if prov else last_page
@@ -346,24 +366,233 @@ def _collect(window, sizes: dict[int, tuple[float, float]], out_dir: Path, block
             written.append(csv_path)
             markdown = _table_markdown(rows)
             tables.append(Table(seq, page_no, _fractions(prov, sizes.get(page_no)), csv_path, markdown))
-            blocks.append(Block("table", 0, markdown, page_no, seq))
+            add(Block("table", 0, markdown, page_no, seq), prov)
         elif label in ("picture", "chart"):
-            left, top, right, bottom = _fractions(prov, sizes.get(page_no))
-            coverage[page_no] = coverage.get(page_no, 0.0) + max(0.0, right - left) * max(0.0, bottom - top)
+            add(Block("figure", 0, "", page_no, None), prov)      # numbered once its picture is saved
         else:
             text = _tidy_block(getattr(item, "text", "") or "")
             if not text:
                 continue
             if label == "title":
-                blocks.append(Block("heading", 1, _tidy(text), page_no, None))
+                add(Block("heading", 1, _tidy(text), page_no, None), prov)
             elif label == "section_header":
-                blocks.append(Block("heading", int(getattr(item, "level", 1) or 1) + 1, _tidy(text), page_no, None))
+                add(Block("heading", int(getattr(item, "level", 1) or 1) + 1, _tidy(text), page_no, None), prov)
             elif label == "list_item":
-                blocks.append(Block("text", 0, "- " + text, page_no, None))
+                add(Block("text", 0, "- " + text, page_no, None), prov)
             elif label == "code":
-                blocks.append(Block("text", 0, "```\n" + text + "\n```", page_no, None))
+                add(Block("text", 0, "```\n" + text + "\n```", page_no, None), prov)
             else:
-                blocks.append(Block("text", 0, text, page_no, None))
+                add(Block("text", 0, text, page_no, None), prov)
+
+
+# --- figures -----------------------------------------------------------------
+
+def _extract_figures(pdf: Path, out_dir: Path, blocks: list[Block], boxes: list[tuple],
+                     written: list[Path]) -> list[Figure]:
+    """Save a PNG for every picture and number the figure blocks to match.
+
+    A picture is either an image stored in the PDF (saved as it was stored, so
+    the same logo on every page gives the same file) or a region the layout
+    model marked as a picture (cut out of the page as it prints). `blocks` is
+    rewritten in place: figure blocks that got no picture are removed, embedded
+    pictures the layout model missed are added, and words that recognition read
+    inside an embedded picture move from the text into that figure.
+    """
+    box_of = {id(b): box for b, box in zip(blocks, boxes)}
+    by_page: dict[int, list[Block]] = {}
+    for b in blocks:
+        by_page.setdefault(b.page_no, []).append(b)
+    figures: list[Figure] = []
+    doc = _open(pdf)
+    try:
+        for page_no in range(1, len(doc) + 1):
+            on_page = by_page.setdefault(page_no, [])
+            page = doc[page_no - 1]
+            try:
+                by_page[page_no] = _page_figures(page, page_no, on_page, box_of, out_dir, figures, written)
+            except Exception as exc:  # one odd page must not cost the whole document its layout
+                log.warning("figures on page %s of %s were skipped: %s", page_no, pdf.name, exc)
+                by_page[page_no] = [b for b in on_page if b.kind != "figure" or b.ref_seq is not None]
+            finally:
+                page.close()
+    finally:
+        doc.close()
+    blocks[:] = [b for page_no in sorted(by_page) for b in by_page[page_no]]
+    return figures
+
+
+def _page_figures(page, page_no: int, on_page: list[Block], box_of: dict[int, tuple], out_dir: Path,
+                  figures: list[Figure], written: list[Path]) -> list[Block]:
+    embedded = _embedded_pictures(page)
+    source: dict[int, object] = {}            # figure block -> the stored image it shows, or None for a cut-out
+    taken: set[int] = set()
+    dropped: set[int] = set()
+    for block in [b for b in on_page if b.kind == "figure"]:
+        match = _match(box_of[id(block)], embedded, taken)
+        if match == "taken":
+            dropped.add(id(block))            # a second region inside a picture that is already a figure
+        elif match is None:
+            source[id(block)] = None
+        else:
+            taken.add(match)
+            box_of[id(block)], source[id(block)] = embedded[match]
+    regions = [box_of[i] for i, obj in source.items() if obj is None]
+    for k, (box, obj) in enumerate(embedded):
+        # A stored image nobody claimed: add it, unless it is a strip of a region cut out whole.
+        if k in taken or any(_overlap(box, region) >= 0.5 * _area(box) for region in regions):
+            continue
+        block = Block("figure", 0, "", page_no, None)
+        box_of[id(block)], source[id(block)] = box, obj
+        later = [i for i, b in enumerate(on_page) if _area(box_of[id(b)]) and box_of[id(b)][1] >= box[1]]
+        on_page.insert(later[0] if later else len(on_page), block)
+
+    rendered: list[Image.Image] = []          # the page picture, made once if a cut-out needs it
+    try:
+        for block in on_page:
+            if block.kind != "figure" or id(block) in dropped or len(figures) >= _MAX_FIGURES:
+                continue
+            box, obj = box_of[id(block)], source[id(block)]
+            image = _object_image(obj) if obj is not None else None
+            if image is None:
+                image = _cut_out(page, box, rendered)
+            if image is None:
+                continue
+            seq = len(figures) + 1
+            path = out_dir / "figures" / f"f{seq:04d}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f".{path.name}.tmp")
+            written.extend([tmp, path])
+            image.save(tmp, "PNG")
+            os.replace(tmp, path)
+            inside = _words_read_inside(page, box, on_page, box_of) if obj is not None else []
+            dropped.update(id(b) for b in inside)
+            block.ref_seq, block.text = seq, " ".join(_tidy(b.text) for b in inside)[:500]
+            figures.append(Figure(seq, page_no, box, path, image.width, image.height, block.text))
+            image.close()
+    finally:
+        for image in rendered:
+            image.close()
+    return [b for b in on_page if id(b) not in dropped and (b.kind != "figure" or b.ref_seq is not None)]
+
+
+def _embedded_pictures(page) -> list[tuple[tuple, object]]:
+    """(place on the page as fractions, image object) for stored images big enough to be figures."""
+    if page.get_rotation():
+        return []            # object positions are in the unturned page; such pages use cut-outs only
+    left0, bottom0, right0, top0 = page.get_bbox()
+    width, height = right0 - left0, top0 - bottom0
+    if width <= 0 or height <= 0:
+        return []
+    clamp = lambda v: max(0.0, min(1.0, float(v)))  # noqa: E731
+    found = []
+    for obj in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=1):
+        try:
+            left, bottom, right, top = obj.get_bounds()
+            px_width, px_height = obj.get_px_size()
+        except Exception:
+            continue
+        box = (clamp((left - left0) / width), clamp((top0 - top) / height),
+               clamp((right - left0) / width), clamp((top0 - bottom) / height))
+        if min(px_width, px_height) < _FIGURE_MIN_PX or not _FIGURE_MIN_AREA <= _area(box) < _BACKGROUND:
+            continue
+        found.append((box, obj))
+        if len(found) >= _MAX_EMBEDDED:
+            break
+    return found
+
+
+def _match(region: tuple, embedded: list[tuple[tuple, object]], taken: set[int]):
+    """The stored image a picture region shows: its index, "taken" if another region has it, else None."""
+    best, best_share = None, 0.0
+    for k, (box, _obj) in enumerate(embedded):
+        shared = _overlap(region, box)
+        union = _area(region) + _area(box) - shared
+        if not union:
+            continue
+        # The same rectangle give or take, or a region that sits inside the image
+        # (the layout model often marks only part of a chart).
+        if shared / union >= 0.5 or (shared >= 0.8 * _area(region) and _area(region) >= 0.25 * _area(box)):
+            if shared / union > best_share:
+                best, best_share = k, shared / union
+    if best is None:
+        return None
+    return "taken" if best in taken else best
+
+
+def _object_image(obj) -> Image.Image | None:
+    """The stored image at its own resolution, as it shows on the page (masks and turns applied)."""
+    try:
+        px_width, px_height = obj.get_px_size()
+        if px_width * px_height > _MAX_OBJECT_PX:
+            return None
+        # The bitmap belongs to pdfium and is released with the object; the copy is ours.
+        image = obj.get_bitmap(render=True, scale_to_original=True).to_pil().copy()
+    except Exception as exc:
+        log.info("a stored image could not be read directly, cutting it from the page instead: %s", exc)
+        return None
+    return _tidy_image(image)
+
+
+def _cut_out(page, box: tuple, rendered: list[Image.Image]) -> Image.Image | None:
+    if not rendered:
+        width, height = page.get_size()
+        bitmap = page.render(scale=min(_FIGURE_DPI / 72.0, 2 * FIGURE_MAX_SIDE / max(width, height, 1.0)))
+        try:
+            rendered.append(bitmap.to_pil().convert("RGB"))
+        finally:
+            bitmap.close()
+    full = rendered[0]
+    left, top = int(box[0] * full.width), int(box[1] * full.height)
+    right, bottom = min(full.width, round(box[2] * full.width)), min(full.height, round(box[3] * full.height))
+    if right - left < _FIGURE_MIN_PX or bottom - top < _FIGURE_MIN_PX:
+        return None
+    return _tidy_image(full.crop((left, top, right, bottom)))
+
+
+def _tidy_image(image: Image.Image) -> Image.Image | None:
+    if min(image.size) < _FIGURE_MIN_PX:
+        return None
+    if image.mode in ("RGBA", "LA", "P"):
+        image = image.convert("RGBA")
+        flat = Image.new("RGB", image.size, "white")
+        flat.paste(image, mask=image.getchannel("A"))
+        image = flat
+    elif image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+    if max(image.size) > FIGURE_MAX_SIDE:
+        image.thumbnail((FIGURE_MAX_SIDE, FIGURE_MAX_SIDE), Image.LANCZOS)
+    return image
+
+
+def _words_read_inside(page, box: tuple, on_page: list[Block], box_of: dict[int, tuple]) -> list[Block]:
+    """Text blocks that recognition read off the picture itself. When the PDF has
+    real text placed over the picture, nothing is taken: that text is part of the document."""
+    left0, bottom0, right0, top0 = page.get_bbox()
+    width, height = right0 - left0, top0 - bottom0
+    textpage = page.get_textpage()
+    try:
+        layer = textpage.get_text_bounded(left=left0 + box[0] * width, bottom=top0 - box[3] * height,
+                                          right=left0 + box[2] * width, top=top0 - box[1] * height)
+    finally:
+        textpage.close()
+    if sum(ch.isalnum() for ch in layer) >= _NOISE_CHARS:
+        return []
+    inside = []
+    for b in on_page:
+        spot = box_of[id(b)]
+        if b.kind in ("heading", "text") and _area(spot):
+            x, y = (spot[0] + spot[2]) / 2, (spot[1] + spot[3]) / 2
+            if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                inside.append(b)
+    return inside
+
+
+def _area(box: tuple) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _overlap(a: tuple, b: tuple) -> float:
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
 
 
 def _promote_first_heading(blocks: list[Block]) -> None:

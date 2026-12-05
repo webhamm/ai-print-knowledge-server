@@ -11,7 +11,7 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
-from .. import library
+from .. import layout, library
 from ..config import Settings
 from .deps import get_conn, get_settings, require_admin
 
@@ -31,7 +31,7 @@ templates.env.filters["when"] = _when
 def _card(s: Settings, job: dict) -> dict:
     """A job summary plus what the card shows while the job is still being worked on."""
     unfinished = job["status"] in library.UNFINISHED
-    return {**job, "unfinished": unfinished,
+    return {**job, "unfinished": unfinished, "thumb_url": library.thumb_url(s, job["job_id"]),
             "progress": library.progress_text(s, job["job_id"]) if unfinished else ""}
 
 
@@ -75,8 +75,11 @@ def job_page(request: Request, job_id: str, conn: sqlite3.Connection = Depends(g
         raise HTTPException(404, "No such print job.")
     markdown = library.read_markdown(s, job_id)
     rendered = Markup(_markdown.render(library.resolve_asset_links(markdown))) if markdown else None
+    pages = [{**page, "thumb_id": layout.asset_id(job_id, "thumb", page["page"])}
+             for page in library.list_assets(conn, s, job_id, "page")]
     return templates.TemplateResponse(request, "job.html", {
         "job": _card(s, job), "text_html": rendered, "has_pdf": library.document_pdf(s, job_id) is not None,
+        "pages": pages, "figures": library.list_assets(conn, s, job_id, "figure"),
         "has_original": library.original_file(s, job_id) is not None, "admin": bool(s.portal_admin_password),
     })
 

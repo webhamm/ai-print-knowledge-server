@@ -34,15 +34,25 @@ def test_testpage_markdown(testpage):
 def test_testpage_blocks_and_pages(testpage):
     doc, _ = testpage
     kinds = [b.kind for b in doc.blocks]
-    assert kinds.count("heading") == 2 and kinds.count("table") == 1 and "text" in kinds
+    assert kinds == ["heading", "text", "figure", "heading", "table"]
     assert [b.level for b in doc.blocks if b.kind == "heading"] == [1, 2]
     assert all(b.page_no == 1 for b in doc.blocks)
     assert doc.markdown.startswith("# Print Inbox Check")
     assert doc.title == "Print Inbox Check"
     (page,) = doc.pages
     assert page.page_no == 1 and page.text_chars > 100 and page.ocr_used is False
-    assert 0.005 < page.ink < 0.5 and page.picture_coverage == 0
-    assert doc.figures == []
+    assert 0.005 < page.ink < 0.5 and 0.1 < page.picture_coverage < 0.25
+
+
+def test_testpage_figure(testpage):
+    doc, out = testpage
+    (figure,) = doc.figures
+    assert (figure.seq, figure.page_no, figure.path) == (1, 1, out / "figures" / "f0001.png")
+    assert (figure.width, figure.height, figure.text) == (640, 400, "Rainfall by month")
+    block = next(b for b in doc.blocks if b.kind == "figure")
+    assert (block.ref_seq, block.text) == (1, "Rainfall by month")
+    assert "<!-- figure 1 -->" in doc.markdown and "Rainfall" not in doc.markdown
+    assert sorted(p.name for p in (out / "figures").iterdir()) == ["f0001.png"]
 
 
 def test_table_csv_written(testpage):
