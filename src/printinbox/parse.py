@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 import pypdfium2 as pdfium
+from PIL import Image
 
 from .config import Settings
 
@@ -25,6 +26,8 @@ log = logging.getLogger(__name__)
 WINDOW_PAGES = 20
 MIN_TEXT_CHARS = 40          # under this a page counts as having no usable text
 BLANK_INK = 0.005            # under this share of dark pixels a page is blank
+_INK_LEVEL = 200             # a pixel darker than this (0 black, 255 white) counts as ink
+_NOISE_CHARS = 3             # fewer letters and digits than this on a blank picture page is scanner noise
 _WINDOW_TIMEOUT = 120 + 30 * WINDOW_PAGES
 
 
@@ -135,6 +138,13 @@ def blocks_to_markdown(blocks: list[Block]) -> str:
     return "\n\n".join(parts) + ("\n" if parts else "")
 
 
+def ink_coverage(image: Image.Image) -> float:
+    """Share of the picture that is ink rather than paper, 0..1. Off-white paper is not ink."""
+    import numpy as np
+
+    return float((np.asarray(image.convert("L")) < _INK_LEVEL).mean())
+
+
 # --- page scan (pypdfium2) -------------------------------------------------
 
 @dataclass
@@ -187,7 +197,7 @@ def _scan_pages(pdf: Path, keep_text: bool = False) -> list[_PageScan]:
                     textpage.close()
                 bitmap = page.render(scale=200.0 / max(width, 1.0), grayscale=True)
                 try:
-                    ink = float((bitmap.to_numpy() < 200).mean())
+                    ink = float((bitmap.to_numpy() < _INK_LEVEL).mean())
                 finally:
                     bitmap.close()
             finally:
@@ -247,14 +257,16 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
     written: list[Path] = []
     tmp_json = out_dir / ".docling.json.tmp"
     started = time.monotonic()
+    # A page is read with full-page text recognition when the whole job is
+    # pictures, or when it has almost no text layer and is not blank.
+    needs_ocr = [force_ocr or (p.layer_chars < MIN_TEXT_CHARS and p.ink > BLANK_INK) for p in scan]
     try:
         with open(tmp_json, "w") as fh:
             fh.write('{"schema": "printinbox/docling-windows/1", "windows": [')
-            for n, first in enumerate(range(1, total + 1, WINDOW_PAGES)):
+            for n, (first, last, ocr) in enumerate(_windows(needs_ocr)):
                 if time.monotonic() - started > _time_allowance(total):
                     raise _Overrun(f"parsing passed its time allowance of {_time_allowance(total):.0f} s")
-                last = min(first + WINDOW_PAGES - 1, total)
-                window = _convert_window(pdf, first, last, langs=langs, force_ocr=force_ocr)
+                window = _convert_window(pdf, first, last, langs=langs, force_ocr=ocr)
                 _collect(window, sizes, out_dir, blocks, tables, coverage, written)
                 fh.write("," if n else "")
                 json.dump({"pages": [first, last], "document": window.export_to_dict()}, fh)
@@ -268,19 +280,47 @@ def _parse_with_docling(pdf: Path, out_dir: Path, scan: list[_PageScan], *, job_
             path.unlink(missing_ok=True)
         raise
 
+    blocks = _drop_noise(blocks, scan)
     _promote_first_heading(blocks)
     chars: dict[int, int] = {}
     for b in blocks:
         chars[b.page_no] = chars.get(b.page_no, 0) + len(b.text)
     pages = [
+        # "OCR used" means text on this page came from recognition, not that it was tried.
         PageInfo(p.page_no, chars.get(p.page_no, 0),
-                 force_ocr or (p.layer_chars < MIN_TEXT_CHARS and p.ink > BLANK_INK),
+                 (force_ocr or p.layer_chars < MIN_TEXT_CHARS) and chars.get(p.page_no, 0) > p.layer_chars,
                  min(1.0, coverage.get(p.page_no, 0.0)), p.ink)
         for p in scan
     ]
     markdown = blocks_to_markdown(blocks)
     return ParsedDoc(markdown, blocks, pages, [], tables, "docling", derive_title(job_name, markdown),
                      layer_chars={p.page_no: p.layer_chars for p in scan})
+
+
+def _windows(needs_ocr: list[bool]) -> list[tuple[int, int, bool]]:
+    """Runs of neighbouring pages that are read the same way, at most WINDOW_PAGES long:
+    (first page, last page, full-page text recognition)."""
+    windows = []
+    start = 1
+    for page in range(2, len(needs_ocr) + 2):
+        ended = page > len(needs_ocr) or needs_ocr[page - 1] != needs_ocr[start - 1]
+        if ended or page - start >= WINDOW_PAGES:
+            windows.append((start, page - 1, needs_ocr[start - 1]))
+            start = page
+    return windows
+
+
+def _drop_noise(blocks: list[Block], scan: list[_PageScan]) -> list[Block]:
+    """A blank picture page yields nothing: a few stray marks that recognition
+    turned into characters are dropped. Text from a text layer is never dropped,
+    and neither is a short real note."""
+    blank = {p.page_no for p in scan if p.layer_chars == 0 and p.ink <= BLANK_INK}
+    noisy = set()
+    for page_no in blank:
+        found = sum(ch.isalnum() for b in blocks if b.page_no == page_no for ch in b.text)
+        if found < _NOISE_CHARS:
+            noisy.add(page_no)
+    return [b for b in blocks if b.page_no not in noisy]
 
 
 def _collect(window, sizes: dict[int, tuple[float, float]], out_dir: Path, blocks: list[Block],

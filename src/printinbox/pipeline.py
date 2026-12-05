@@ -37,7 +37,7 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
         _normalize(conn, job, job_dir, manifest)
         parsed = _parse(conn, s, job, job_dir, manifest)
         _index(conn, job_id, job_dir, manifest, parsed)
-    except (ParseError, normalize.UnsupportedFormat) as exc:
+    except (ParseError, normalize.UnsupportedFormat, normalize.RasterError) as exc:
         # Nothing a retry could fix: say why and keep the original for download.
         manifest["error"] = str(exc)
         manifest.pop("progress", None)

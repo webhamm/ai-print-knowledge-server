@@ -111,15 +111,15 @@ def test_duplicate_reuses_parse(s, conn, clients, testpage_pdf, monkeypatch):
 
 
 def test_unsupported_format_fails_clearly(s, conn, clients, tmp_path):
-    urf = tmp_path / "page.urf"
-    urf.write_bytes(b"UNIRAST\x00" + b"\x00" * 64)
-    job_id = take_in(conn, s, clients, urf, content_type="image/urf")
+    archive = tmp_path / "files.zip"
+    archive.write_bytes(b"PK\x03\x04" + b"\x00" * 64)
+    job_id = take_in(conn, s, clients, archive, content_type="application/zip")
     jobs.claim(conn, "w1", WORKABLE)
     pipeline.process_job(conn, s, job_id)
     r = row(conn, job_id)
-    assert r["status"] == "failed" and "image/urf" in r["error"] and r["locked_by"] is None
-    assert (layout.job_dir(s, job_id) / "original.urf").read_bytes().startswith(b"UNIRAST")
-    assert "image/urf" in (layout.failed_dir(s) / job_id / "error.txt").read_text()
+    assert r["status"] == "failed" and "application/zip" in r["error"] and r["locked_by"] is None
+    assert (layout.job_dir(s, job_id) / "original.bin").read_bytes().startswith(b"PK")
+    assert "application/zip" in (layout.failed_dir(s) / job_id / "error.txt").read_text()
     assert jobs.claim(conn, "w1", WORKABLE) is None
 
 
