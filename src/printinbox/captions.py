@@ -119,13 +119,13 @@ def sync_job(conn: sqlite3.Connection, s: Settings, job_id: str, manifest: dict 
     job_dir = layout.job_dir(s, job_id)
     rows = conn.execute("SELECT * FROM assets WHERE job_id = ? AND kind IN ('figure', 'page') ORDER BY rowid",
                         (job_id,)).fetchall()
-    described = [r for r in rows if r["caption_status"] == "done" and _chunk_text(r)]
+    described = [r for r in rows if (r["caption_status"] == "done" or _edited(r)) and _chunk_text(r)]
 
     document = job_dir / "document.md"
     if document.is_file():
         before = text = document.read_text()
         for r in described:
-            if r["kind"] == "figure":
+            if r["kind"] == "figure" and r["caption_status"] == "done":     # document.md is the machine's reading
                 description = r["description"] or ""
                 text = apply_caption(text, r["id"], r["caption"] or description.split("\n")[0], description)
         if text != before:
@@ -290,7 +290,14 @@ def _context(conn, row) -> str:
 
 
 def _chunk_text(row) -> str:
-    return "\n".join(part for part in (row["caption"], row["description"], row["visible_text"]) if part)
+    """What a picture is searched by: the owner's words where they gave any, else the model's."""
+    caption = row["caption_edited"] or row["caption"]
+    description = row["description_edited"] or row["description"]
+    return "\n".join(part for part in (caption, description, row["visible_text"]) if part)
+
+
+def _edited(row) -> bool:
+    return bool(row["caption_edited"] or row["description_edited"])
 
 
 def _iso(moment: datetime) -> str:

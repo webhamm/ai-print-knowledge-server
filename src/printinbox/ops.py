@@ -19,8 +19,7 @@ import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-from . import assets, captions, db, index, jobs, layout, pipeline
-from .chunk import chunk_blocks
+from . import assets, captions, db, edits, index, jobs, layout, pipeline
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -198,8 +197,10 @@ def _restore_job(conn: sqlite3.Connection, s: Settings, job_dir: Path) -> None:
     if records:
         assets.register(conn, job_id, records)
     if finished:
-        index.write_chunks(conn, job_id, chunk_blocks(pipeline.load_parsed(job_dir).blocks))
-        captions.sync_job(conn, s, job_id)      # the descriptions become searchable again
+        index.write_chunks(conn, job_id, edits.chunks_for(s, job_id, pipeline.load_parsed(job_dir)))
+    # The owner's edits come back from edits.json and edited.md; for a finished
+    # print this also makes the picture descriptions searchable again.
+    edits.sync_index(conn, s, job_id, chunks=finished)
     jobs.add_event(conn, job_id, "reindex", "info", "the index was rebuilt from this print's files")
 
 

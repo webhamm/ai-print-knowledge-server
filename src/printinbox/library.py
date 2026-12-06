@@ -24,6 +24,8 @@ STATUS_LABELS = {
     "failed": "Failed",
 }
 _ORIGINAL_RE = re.compile(r"^original\.[a-z0-9]{1,8}$")
+# What reprocessing keeps besides the original: the manifest and the owner's edits.
+_KEEP_ON_REPROCESS = ("job.json", "edits.json", "edited.md", "history", "drafts")
 # What job.json says about a print's reading; forgotten when it is read again.
 _DERIVED_KEYS = ("progress", "error", "title", "parse_engine", "ocr_used", "page_count", "raster_origin",
                  "pages_text_only_from")
@@ -278,8 +280,9 @@ def reprocess_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
     """Forget everything that was made from the print and queue it again from
     its original file. Raises Busy while the worker reads it.
 
-    Only the original and job.json stay. The picture descriptions stay in
-    job.json too: a picture that comes out the same is not described again.
+    Only the original, job.json and the owner's edits stay. The picture
+    descriptions stay in job.json too: a picture that comes out the same is not
+    described again.
     """
     row = job_row(conn, job_id)
     if row is None:
@@ -289,7 +292,7 @@ def reprocess_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> bool:
     manifest = _manifest(s, job_id)
     if job_dir.is_dir():
         for path in job_dir.iterdir():
-            if path.name == "job.json" or _ORIGINAL_RE.match(path.name):
+            if path.name in _KEEP_ON_REPROCESS or _ORIGINAL_RE.match(path.name):
                 continue
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)

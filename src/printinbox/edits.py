@@ -184,9 +184,10 @@ def undo(conn: sqlite3.Connection, s: Settings, job_id: str, n: int, *, by: str,
     return details(conn, s, job_id)
 
 
-def sync_index(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
+def sync_index(conn: sqlite3.Connection, s: Settings, job_id: str, *, chunks: bool = True) -> None:
     """Bring the index in line with the print's edit files: the job's edited
-    columns, its tags, its pictures' edited words and its searchable text."""
+    columns, its tags, its pictures' edited words and, unless `chunks` is
+    False (the pipeline writes them itself), its searchable text."""
     job_dir = layout.job_dir(s, job_id)
     data = _load_quiet(job_dir)
     tags = list(data.get("tags") or [])
@@ -201,7 +202,7 @@ def sync_index(conn: sqlite3.Connection, s: Settings, job_id: str) -> None:
     for asset_id, words in (data.get("pictures") or {}).items():
         conn.execute("UPDATE assets SET caption_edited = ?, description_edited = ? WHERE id = ? AND job_id = ?",
                      (words.get("caption"), words.get("description"), asset_id, job_id))
-    if (job_dir / "parsed.json").is_file():
+    if chunks and (job_dir / "parsed.json").is_file():
         index.replace_chunks(conn, job_id, chunks_for(s, job_id))
         from . import captions          # captions imports the pipeline, which will import this module
         captions.sync_job(conn, s, job_id)

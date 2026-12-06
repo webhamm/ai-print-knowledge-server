@@ -16,8 +16,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import assets, captions, index, jobs, layout, normalize, render
-from .chunk import chunk_blocks
+from . import assets, captions, edits, index, jobs, layout, normalize, render
 from .config import RemoteInferenceBlocked, Settings
 from .jobs import write_manifest  # noqa: F401  (the manifest is written through here)
 from .markdown import link_assets
@@ -55,7 +54,8 @@ def process_job(conn: sqlite3.Connection, s: Settings, job_id: str, vision: Visi
         _render(conn, job_id, job_dir, manifest, parsed)
         parsed = _transcribe(conn, job, job_dir, manifest, parsed, vision)
         captions.select_targets(conn, job_id, parsed)
-        _index(conn, job_id, job_dir, manifest, parsed)
+        _index(conn, s, job_id, job_dir, manifest, parsed)
+        edits.sync_index(conn, s, job_id, chunks=False)     # the owner's words for pictures, before captions
         captions.sync_job(conn, s, job_id, manifest)
     except (ParseError, TooLarge, normalize.UnsupportedFormat, normalize.RasterError) as exc:
         # Nothing a retry could fix: say why and keep the original for download.
@@ -276,13 +276,14 @@ def _with_page_text(blocks: list[Block], texts: dict[int, str]) -> list[Block]:
     return out
 
 
-def _index(conn, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) -> None:
+def _index(conn, s: Settings, job_id: str, job_dir: Path, manifest: dict, parsed: ParsedDoc) -> None:
+    """The print's searchable text: the machine's reading with the owner's edited pages in place."""
     stored = conn.execute(
         "SELECT count(*) FROM chunks WHERE job_id = ? AND seq < ?", (job_id, index.CAPTION_SEQ)).fetchone()[0]
     if _done(manifest, "index") and stored == manifest["stages"]["index"].get("chunks"):
         return
     jobs.set_status(conn, job_id, "indexing")
-    chunks = chunk_blocks(parsed.blocks)
+    chunks = edits.chunks_for(s, job_id, parsed)
     index.write_chunks(conn, job_id, chunks)
     _mark(manifest, job_dir, "index", chunks=len(chunks))
     jobs.add_event(conn, job_id, "index", "info", f"{len(chunks)} chunk(s) searchable")
