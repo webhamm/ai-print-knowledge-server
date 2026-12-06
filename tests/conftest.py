@@ -178,6 +178,39 @@ def two_processed_jobs(_read_once, s, conn):
 
 
 @pytest.fixture
+def fake_vision(s):
+    """A vision client whose model is a stand-in: `.reply(text)` sets its answer,
+    `.down()` makes it fail, `.calls` counts requests, `.bodies` keeps them."""
+    import json
+
+    import httpx
+
+    from printinbox import vlm
+
+    class Fake:
+        def __init__(self):
+            self.answer, self.broken, self.calls, self.bodies = "", False, 0, []
+            self.client = vlm.VisionClient(s, transport=httpx.MockTransport(self.handle))
+
+        def reply(self, text):
+            self.answer = text
+
+        def down(self):
+            self.broken = True
+
+        def handle(self, request):
+            self.calls += 1
+            self.bodies.append(json.loads(request.content))
+            if self.broken:
+                raise httpx.ConnectError("the model is not answering", request=request)
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": self.answer}}]})
+
+    fake = Fake()
+    yield fake
+    fake.client.close()
+
+
+@pytest.fixture
 def ready_job(s, conn):
     """A finished print with no text: a row (title "Machine title", sent by sam) and a job folder."""
     from printinbox import jobs, layout

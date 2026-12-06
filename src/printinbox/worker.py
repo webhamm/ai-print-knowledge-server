@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 
-from . import captions, db, embeddings, inbox, jobs, layout, ops, pipeline
+from . import captions, db, drafts, embeddings, inbox, jobs, layout, ops, pipeline
 from .clientmap import ClientMap
 from .config import Settings
 from .embed import EmbedClient
@@ -32,8 +32,8 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
     and nothing is due to be embedded or described.
 
     A waiting job always goes first, then a batch of text to embed, then one
-    picture to describe. In `once` mode whatever fails is left for the next
-    run rather than retried straight away.
+    picture to describe, then one rewrite the owner asked for. In `once` mode
+    whatever fails is left for the next run rather than retried straight away.
 
     While less than 2 GB is free on the library's disk, prints are still taken
     in (so they show on the portal) but nothing is read, embedded or described.
@@ -54,6 +54,7 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
     alive = None
     try:
         _stamp(conn)
+        drafts.recover(conn, s)          # a rewrite a stopped worker left half done
         if not once:
             # Its own thread: reading a long document must not make the worker look stopped.
             alive = threading.Thread(target=_alive, args=(s, stop), daemon=True)
@@ -77,6 +78,7 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
                 backup_check = time.monotonic() + BACKUP_CHECK_SECONDS
                 try:
                     made = ops.backup_if_due(s)
+                    drafts.prune(conn, s)
                     if made:
                         log.info("backed up the index to %s", made)
                 except Exception:
@@ -98,6 +100,8 @@ def run(s: Settings, *, once: bool = False, vision: VisionClient | None = None,
                     embed_after = float("inf") if once else time.monotonic() + EMBED_RETRY_SECONDS
             if describe_one(conn, s, client):
                 continue        # look for a new print before the next picture
+            if drafts.run_one(conn, s, client):
+                continue        # a rewrite the owner asked for
             if once:
                 return
             time.sleep(POLL_SECONDS)

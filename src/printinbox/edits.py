@@ -430,16 +430,8 @@ def _text(conn, s, row, job_dir: Path, change: _Change, text, page_from, page_to
     With page markers, each marked section is its own edit and only sections
     that differ from what is shown now are kept; without them, the text is one
     edit covering the range. None puts the machine's text back for the range."""
-    if row["status"] not in READY:
-        raise EditError("The text can be changed once the print has been read; it is still being read.")
-    pages = _page_count(row, job_dir)
-    first, last = page_from or 1, page_to or pages
-    if not 1 <= first <= last <= pages:
-        raise EditError(f"This print has pages 1 to {pages}; pages {first} to {last} are not all in it.")
     units = _units(change.new, job_dir)
-    for a, b, _ in units:
-        if a <= last and b >= first and (a < first or b > last):
-            raise EditError(f"Pages {a}–{b} were edited together; edit them together.")
+    first, last = _range(row, job_dir, units, page_from, page_to)
     inside = [u for u in units if first <= u[0] and u[1] <= last]
     if text is None:
         new_units: list[Section] = []
@@ -469,6 +461,29 @@ def _text(conn, s, row, job_dir: Path, change: _Change, text, page_from, page_to
         return
     kept = [u for u in units if u not in gone]
     _put_units(job_dir, change, sorted([*kept, *new_units]), removed=gone, touched=touched)
+
+
+def text_range(conn: sqlite3.Connection, s: Settings, job_id: str, page_from: int | None = None,
+               page_to: int | None = None) -> tuple[int, int]:
+    """The pages a text edit or a rewrite of `page_from`..`page_to` covers (the
+    whole print by default). Refused while the print is being read, for pages it
+    does not have, and for a range that cuts through pages edited together."""
+    row = _row(conn, job_id)
+    job_dir = layout.job_dir(s, job_id)
+    return _range(row, job_dir, _units(_load_quiet(job_dir), job_dir), page_from, page_to)
+
+
+def _range(row, job_dir: Path, units: list[Section], page_from, page_to) -> tuple[int, int]:
+    if row["status"] not in READY:
+        raise EditError("The text can be changed once the print has been read; it is still being read.")
+    pages = _page_count(row, job_dir)
+    first, last = page_from or 1, page_to or pages
+    if not 1 <= first <= last <= pages:
+        raise EditError(f"This print has pages 1 to {pages}; pages {first} to {last} are not all in it.")
+    for a, b, _ in units:
+        if a <= last and b >= first and (a < first or b > last):
+            raise EditError(f"Pages {a}–{b} were edited together; edit them together.")
+    return first, last
 
 
 def _undo_text(job_dir: Path, change: _Change, removed: list[dict], labels: list[str]) -> None:
