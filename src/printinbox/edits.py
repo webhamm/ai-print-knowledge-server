@@ -27,6 +27,9 @@ from typing import Iterator
 from . import index, jobs, layout
 from .chunk import Chunk, chunk_blocks
 from .config import Settings
+from .markdown import apply_caption, link_assets
+from .mdblocks import Section, join_marked, markdown_to_blocks, split_marked
+from .parse import Block, blocks_to_markdown
 
 EDITS_FILE = "edits.json"
 TEXT_FILE = "edited.md"
@@ -39,6 +42,7 @@ FIELD_NAME_MAX = 40
 FIELD_VALUE_MAX = 2_000
 NAME_MAX = 500
 DESCRIPTION_MAX = 4_000
+TEXT_MAX = 2_000_000
 BY = ("portal", "hermes")
 READY = ("ready", "ready_degraded")
 
@@ -106,10 +110,10 @@ def history(s: Settings, job_id: str) -> list[dict]:
     entries = _load_quiet(layout.job_dir(s, job_id)).get("history") or []
     out = []
     for i, entry in enumerate(entries):
-        later = _later_overlap(entries, i)
+        standing, later = _standing(entries, i)
         out.append({"n": entry["n"], "at": entry["at"], "by": entry["by"], "changed": list(entry["changed"]),
-                    "undoes": entry.get("undoes"), "undoable": later is None,
-                    "blocked_by": later["n"] if later else None})
+                    "undoes": entry.get("undoes"), "undone": not standing,
+                    "undoable": standing and later is None, "blocked_by": later["n"] if later else None})
     return out
 
 
@@ -162,7 +166,9 @@ def undo(conn: sqlite3.Connection, s: Settings, job_id: str, n: int, *, by: str,
         if position is None:
             raise EditError(f"There is no change {n} in this print's history.")
         entry = entries[position]
-        later = _later_overlap(entries, position)
+        standing, later = _standing(entries, position)
+        if not standing:
+            raise EditError(f"Change {n} has already been undone.")
         if later is not None:
             raise EditError(f"Undo the later change first: change {later['n']} ({', '.join(later['changed'])}).")
         change = _Change(data)
@@ -171,8 +177,8 @@ def undo(conn: sqlite3.Connection, s: Settings, job_id: str, n: int, *, by: str,
                 change.put(key, label, entry["before"][key])
         for asset_id, old in (entry["before"].get("pictures") or {}).items():
             change.put_picture(asset_id, old)
-        if "text" in entry["before"]:
-            _undo_text(job_dir, change, entry["before"]["text"])
+        if any(label.startswith("text:") for label in entry["changed"]):
+            _undo_text(job_dir, change, entry["before"].get("text") or [], entry["changed"])
         change.labels = list(entry["changed"])
         _commit(conn, s, job_id, job_dir, change, by=by, undoes=n)
     return details(conn, s, job_id)
@@ -209,7 +215,12 @@ def chunks_for(s: Settings, job_id: str, parsed=None) -> list[Chunk]:
 
     job_dir = layout.job_dir(s, job_id)
     parsed = parsed or load_parsed(job_dir)
-    chunks = chunk_blocks(parsed.blocks)
+    merged = merged_blocks(s, job_id, parsed)
+    chunks = chunk_blocks([b for b, _ in merged])
+    spans = {b.page_no: span for b, span in merged if span[1] > span[0]}
+    for c in chunks:                    # a chunk of text edited for several pages stands for all of them
+        if c.page_start in spans:
+            c.page_end = max(c.page_end, spans[c.page_start][1])
     note = _note_text(_load_quiet(job_dir))
     if note:
         seq = max((c.seq for c in chunks), default=-1) + 1
@@ -283,10 +294,22 @@ def _commit(conn: sqlite3.Connection, s: Settings, job_id: str, job_dir: Path, c
                    f"{'undone' if undoes else 'changed'} from {where}: {', '.join(change.labels)}")
 
 
-def _later_overlap(entries: list[dict], position: int) -> dict | None:
-    """The first change after entries[position] that touched any of the same details."""
-    mine = set(entries[position]["changed"])
-    return next((e for e in entries[position + 1:] if mine & set(e["changed"])), None)
+def _standing(entries: list[dict], position: int) -> tuple[bool, dict | None]:
+    """Whether entries[position] is still in effect, and the first later change
+    still in effect that touched any of the same details. A change and the undo
+    that took it back cancel out, so after undoing change 3 one can undo change 2."""
+    mine = entries[position]
+    in_effect = [mine]
+    for later in entries[position + 1:]:
+        target = next((e for e in in_effect if e["n"] == later.get("undoes")), None)
+        if target is not None:
+            in_effect.remove(target)
+        else:
+            in_effect.append(later)
+    if mine not in in_effect:
+        return False, None
+    touched = set(mine["changed"])
+    return True, next((e for e in in_effect[1:] if touched & set(e["changed"])), None)
 
 
 def _forget_files(job_dir: Path, dropped: list[dict], kept: list[dict]) -> None:
@@ -388,16 +411,187 @@ def _pictures(conn: sqlite3.Connection, job_id: str, change: _Change, pictures) 
         change.put_picture(asset_id, merged or None)
 
 
-def _text(conn, s, row, job_dir, change, text, page_from, page_to) -> None:
-    raise EditError("Text editing is not available yet.")
+def _text(conn, s, row, job_dir: Path, change: _Change, text, page_from, page_to) -> None:
+    """Replace the text of a range of pages (the whole print by default).
+
+    With page markers, each marked section is its own edit and only sections
+    that differ from what is shown now are kept; without them, the text is one
+    edit covering the range. None puts the machine's text back for the range."""
+    if row["status"] not in READY:
+        raise EditError("The text can be changed once the print has been read; it is still being read.")
+    pages = _page_count(row, job_dir)
+    first, last = page_from or 1, page_to or pages
+    if not 1 <= first <= last <= pages:
+        raise EditError(f"This print has pages 1 to {pages}; pages {first} to {last} are not all in it.")
+    units = _units(change.new, job_dir)
+    for a, b, _ in units:
+        if a <= last and b >= first and (a < first or b > last):
+            raise EditError(f"Pages {a}–{b} were edited together; edit them together.")
+    inside = [u for u in units if first <= u[0] and u[1] <= last]
+    if text is None:
+        new_units: list[Section] = []
+        gone = inside
+    else:
+        text = str(text)
+        if len(text) > TEXT_MAX:
+            raise EditError(f"The text is longer than {TEXT_MAX:,} characters.")
+        try:
+            sections = split_marked(text, first, last)
+        except ValueError as exc:
+            raise EditError(str(exc)) from exc
+        if sections is None:
+            sections = [(first, last, text.strip())]
+        else:
+            named = {p for a, b, _ in sections for p in range(a, b + 1)}
+            missing = [p for p in range(first, last + 1) if p not in named]
+            if missing:
+                raise EditError(f"Page {missing[0]} has no marker. Keep one marker for each page, or remove them all.")
+        shown = {(a, b): t for a, b, t in split_marked(editor_text(conn, s, row["id"], first, last), first, last)}
+        new_units = [(a, b, t) for a, b, t in sections if _same_text(shown.get((a, b)), t) is False]
+        gone = [u for u in inside if any(u[0] <= b and u[1] >= a for a, b, _ in new_units)]
+        if not new_units:
+            return
+    touched = sorted({p for a, b, _ in [*new_units, *gone] for p in range(a, b + 1)})
+    if not touched:
+        return
+    kept = [u for u in units if u not in gone]
+    _put_units(job_dir, change, sorted([*kept, *new_units]), removed=gone, touched=touched)
 
 
-def _undo_text(job_dir: Path, change: _Change, units: list[dict]) -> None:
-    raise EditError("Text editing is not available yet.")
+def _undo_text(job_dir: Path, change: _Change, removed: list[dict], labels: list[str]) -> None:
+    """Take out the edits the undone change made and put back the ones it replaced."""
+    pages = {int(label.split(":", 1)[1]) for label in labels if label.startswith("text:")}
+    units = _units(change.new, job_dir)
+    gone = [u for u in units if any(p in pages for p in range(u[0], u[1] + 1))]
+    back = [(u["first"], u["last"], (job_dir / u["file"]).read_text()) for u in removed if u.get("file")]
+    kept = [u for u in units if u not in gone]
+    _put_units(job_dir, change, sorted([*kept, *back]), removed=gone, touched=sorted(pages))
+
+
+def _put_units(job_dir: Path, change: _Change, units: list[Section], *, removed: list[Section],
+               touched: list[int]) -> None:
+    """Record the print's new set of edited sections, keeping the ones replaced for undo."""
+    saved = []
+    for a, b, t in removed:
+        name = f"{HISTORY_DIR}/text-{secrets.token_hex(6)}-{a}.md"
+        change.files[name] = t
+        saved.append({"first": a, "last": b, "file": name})
+    change.before.setdefault("text", []).extend(saved)
+    change.labels.extend(f"text:{p}" for p in touched)
+    change.files[TEXT_FILE] = join_marked(units) if units else None
+    if units:
+        change.new["text_pages"] = [[a, b] for a, b, _ in units]
+    else:
+        change.new.pop("text_pages", None)
+
+
+def _same_text(shown: str | None, given: str) -> bool:
+    if shown is None:
+        return False
+    return " ".join(shown.split()) == " ".join(given.split())
+
+
+def _units(data: dict, job_dir: Path) -> list[Section]:
+    """The print's edited sections, from edited.md (or the change being made)."""
+    if not data.get("text_pages"):
+        return []
+    path = job_dir / TEXT_FILE
+    try:
+        sections = split_marked(path.read_text(), 1, 10**6) if path.is_file() else None
+    except (OSError, ValueError):
+        sections = None
+    return sorted(sections or [])
+
+
+def _page_count(row, job_dir: Path) -> int:
+    if row["page_count"]:
+        return int(row["page_count"])
+    from .pipeline import load_parsed
+
+    return len(load_parsed(job_dir).pages)
 
 
 def _text_warning(row, data: dict) -> str | None:
-    return None
+    pages = row["page_count"] or 0
+    past = [p for p in data.get("text_pages") or [] if pages and p[1] > pages]
+    if not past:
+        return None
+    a, b = past[0]
+    which = f"page {a}" if a == b else f"pages {a}–{b}"
+    return (f"The edited text of {which} is kept, but this print now has {pages} "
+            f"page{'' if pages == 1 else 's'}: it was read again since the edit.")
+
+
+# --- the merged text -------------------------------------------------------------
+
+def merged_blocks(s: Settings, job_id: str, parsed=None) -> list[tuple[Block, tuple[int, int]]]:
+    """The print's blocks with edited pages in place of the machine's, each
+    with the pages it stands for."""
+    from .pipeline import load_parsed
+
+    job_dir = layout.job_dir(s, job_id)
+    parsed = parsed or load_parsed(job_dir)
+    units = _units(_load_quiet(job_dir), job_dir)
+    covered = {p: u for u in units for p in range(u[0], u[1] + 1)}
+    tables = {t.seq: t.markdown for t in parsed.tables}
+    by_page: dict[int, list[Block]] = {}
+    for block in parsed.blocks:
+        by_page.setdefault(block.page_no, []).append(block)
+    out: list[tuple[Block, tuple[int, int]]] = []
+    for page in sorted({*by_page, *(u[0] for u in units)}):
+        unit = covered.get(page)
+        if unit is None:
+            out += [(b, (page, page)) for b in by_page.get(page, [])]
+        elif unit[0] == page:
+            out += [(b, (unit[0], unit[1]))
+                    for b in markdown_to_blocks(unit[2], page, job_id=job_id, tables=tables)]
+    return out
+
+
+def document_markdown(conn: sqlite3.Connection, s: Settings, job_id: str, first: int = 1,
+                      last: int | None = None) -> str | None:
+    """The print's text as people and Hermes see it: edited pages merged in,
+    picture links in place with their (edited) descriptions. A range takes
+    every block, edited or not, that touches it. None before the print is read."""
+    from .pipeline import load_parsed
+
+    job_dir = layout.job_dir(s, job_id)
+    if not (job_dir / "parsed.json").is_file():
+        return None
+    parsed = load_parsed(job_dir)
+    top = last if last is not None else 10**9
+    blocks = [b for b, (a, z) in merged_blocks(s, job_id, parsed) if a <= top and z >= first]
+    text = link_assets(blocks_to_markdown(blocks), parsed.figures, job_id)
+    for r in conn.execute("SELECT * FROM assets WHERE job_id = ? AND kind = 'figure'", (job_id,)):
+        description = r["description_edited"] or (r["description"] if r["caption_status"] == "done" else "") or ""
+        caption = r["caption_edited"] or (r["caption"] if r["caption_status"] == "done" else "") \
+            or description.split("\n")[0]
+        if caption or description:
+            text = apply_caption(text, r["id"], caption, description)
+    return text
+
+
+def editor_text(conn: sqlite3.Connection, s: Settings, job_id: str, first: int = 1, last: int | None = None) -> str:
+    """The text for the editor: a marker line before each page (or edited range
+    of pages), picture links without their descriptions."""
+    from .pipeline import load_parsed
+
+    job_dir = layout.job_dir(s, job_id)
+    parsed = load_parsed(job_dir)
+    pages = _page_count(_row(conn, job_id), job_dir)
+    top = min(last if last is not None else pages, pages)
+    units = _units(_load_quiet(job_dir), job_dir)
+    covered = {p: u for u in units for p in range(u[0], u[1] + 1)}
+    sections: list[Section] = []
+    for page in range(first, top + 1):
+        unit = covered.get(page)
+        if unit is not None:
+            if unit[0] == page or page == first:
+                sections.append(unit)
+            continue
+        blocks = [b for b in parsed.blocks if b.page_no == page]
+        sections.append((page, page, link_assets(blocks_to_markdown(blocks), parsed.figures, job_id).strip()))
+    return join_marked(sections)
 
 
 def _note_text(data: dict) -> str:

@@ -107,6 +107,20 @@ def test_undo_rules(s, conn, ready_job):
     assert edits.undo(conn, s, ready_job, last["n"], by="portal")["tags"] == ["b"]
 
 
+def test_a_change_and_its_undo_cancel_out(s, conn, ready_job):
+    edits.update(conn, s, ready_job, by="portal", notes="first")      # 1
+    edits.update(conn, s, ready_job, by="portal", notes="second")     # 2
+    edits.undo(conn, s, ready_job, 2, by="portal")                    # 3 takes 2 back
+    with pytest.raises(edits.EditError, match="Change 2 has already been undone."):
+        edits.undo(conn, s, ready_job, 2, by="portal")
+    assert edits.undo(conn, s, ready_job, 1, by="portal")["notes"] == ""     # 4 takes 1 back
+    with pytest.raises(edits.EditError, match="change 4"):
+        edits.undo(conn, s, ready_job, 3, by="portal")                # redoing 2 would hide 4's undo
+    assert edits.undo(conn, s, ready_job, 4, by="portal")["notes"] == "first"
+    states = {e["n"]: (e["undone"], e["undoable"]) for e in edits.history(s, ready_job)}
+    assert states[2] == (True, False) and states[5] == (False, True)
+
+
 def test_history_says_what_can_be_undone(s, conn, ready_job):
     edits.update(conn, s, ready_job, by="portal", tags=["a"])
     edits.update(conn, s, ready_job, by="portal", tags=["b"])
