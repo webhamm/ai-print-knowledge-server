@@ -130,10 +130,11 @@ def _picture(conn, s, job_id: str, asset_id: str) -> dict:
 
 def _picture_page(request: Request, conn, s, job_id: str, asset_id: str, values: dict, base: str, *,
                   error: str | None = None, status_code: int = 200) -> HTMLResponse:
-    row = conn.execute("SELECT caption FROM assets WHERE id = ?", (asset_id,)).fetchone()
+    row = conn.execute("SELECT caption, description FROM assets WHERE id = ?", (asset_id,)).fetchone()
     return templates.TemplateResponse(request, "edit_picture.html", {
         "job": _job(conn, s, job_id), "picture": _picture(conn, s, job_id, asset_id), "values": values,
-        "original": {"caption": row["caption"] if row else ""}, "base": base, "error": error,
+        "original": {"caption": row["caption"] if row else "", "description": row["description"] if row else ""},
+        "base": base, "error": error,
     }, status_code=status_code)
 
 
@@ -143,8 +144,8 @@ def edit_picture_page(request: Request, job_id: str, asset_id: str, conn: sqlite
     _job(conn, s, job_id)
     mine = edits.details(conn, s, job_id)
     words = mine["pictures"].get(asset_id, {})
-    shown = _picture(conn, s, job_id, asset_id)
-    values = {"caption": words.get("caption", ""), "description": words.get("description") or shown["description"]}
+    _picture(conn, s, job_id, asset_id)
+    values = {"caption": words.get("caption", ""), "description": words.get("description", "")}
     return _picture_page(request, conn, s, job_id, asset_id, values, mine["updated_at"] or "")
 
 

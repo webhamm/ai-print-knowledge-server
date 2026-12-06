@@ -189,7 +189,7 @@ def fake_vision(s):
 
     class Fake:
         def __init__(self):
-            self.answer, self.broken, self.calls, self.bodies = "", False, 0, []
+            self.answer, self.broken, self.calls, self.bodies, self.finish = "", False, 0, [], "stop"
             self.client = vlm.VisionClient(s, transport=httpx.MockTransport(self.handle))
 
         def reply(self, text):
@@ -203,7 +203,8 @@ def fake_vision(s):
             self.bodies.append(json.loads(request.content))
             if self.broken:
                 raise httpx.ConnectError("the model is not answering", request=request)
-            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": self.answer}}]})
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": self.answer},
+                                                           "finish_reason": self.finish}]})
 
     fake = Fake()
     yield fake

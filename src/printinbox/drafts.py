@@ -132,15 +132,14 @@ def keep(conn: sqlite3.Connection, s: Settings, job_id: str, draft_id: str) -> d
     if draft["status"] != "ready":
         raise edits.EditError("This rewrite is not ready to keep.")
     source = (folder / f"{draft_id}.src.md").read_text()
-    now = edits.editor_text(conn, s, job_id, draft["first"], draft["last"])
-    if " ".join(now.split()) != " ".join(source.split()):
-        raise edits.EditError("The text changed since this draft was made.")
     text = (folder / f"{draft_id}.md").read_text()
     try:
+        # The pages must still read as they did when the rewrite was asked for;
+        # update checks that under the same lock as it saves.
         result = edits.update(conn, s, job_id, by=draft["by"], text=text, page_from=draft["first"],
-                              page_to=draft["last"])
+                              page_to=draft["last"], expect_text=source)
     except edits.Conflict as exc:
-        raise edits.EditError("The text changed since this draft was made.") from exc
+        raise edits.EditError(edits.TEXT_CHANGED) from exc
     _set(conn, folder, draft, "kept")
     return result
 

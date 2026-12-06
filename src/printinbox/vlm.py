@@ -74,6 +74,7 @@ class VisionClient:
         self.timeout = httpx.Timeout(TIMEOUT_S, connect=5.0)
         headers = {"Authorization": f"Bearer {s.vlm_api_key}"} if s.vlm_api_key else {}
         self._http = httpx.Client(transport=transport or DEFAULT_TRANSPORT, timeout=self.timeout, headers=headers)
+        self.last_finish: str | None = None     # why the model stopped its last answer ("length": cut off)
 
     def caption(self, image: Path, *, context: str) -> Caption:
         """Describe a picture. `context` says where it comes from (document title, page, nearby words)."""
@@ -120,6 +121,8 @@ class VisionClient:
         ]
         answer = self._chat(messages, max_tokens=REWRITE_MAX_TOKENS, timeout=REWRITE_TIMEOUT_S,
                             extra={"reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}})
+        if self.last_finish == "length":
+            raise VisionUnavailable("the model's answer was cut off before the end; rewrite fewer pages at a time")
         fenced = re.fullmatch(r"```[a-zA-Z]*\n(.*?)\n?```", answer.strip(), re.DOTALL)
         answer = (fenced.group(1) if fenced else answer).strip()
         if not answer:
@@ -151,7 +154,9 @@ class VisionClient:
         if response.status_code != 200:
             raise VisionUnavailable(f"the vision model answered {response.status_code}: {response.text[:200]}")
         try:
-            content = response.json()["choices"][0]["message"]["content"]
+            choice = response.json()["choices"][0]
+            content = choice["message"]["content"]
+            self.last_finish = choice.get("finish_reason") if isinstance(choice, dict) else None
         except (ValueError, LookupError, TypeError) as exc:
             raise VisionUnavailable("the vision model's answer could not be read") from exc
         if isinstance(content, list):

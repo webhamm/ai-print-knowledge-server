@@ -116,9 +116,9 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
         return _local({"total": listing["total"], "jobs": [_only(job, _JOB_KEYS) for job in listing["jobs"]]})
 
     @server.tool(description="Read one printed document as Markdown, whole or a range of pages; when next_cursor "
-                             "is not null, call again with it for the rest.")
+                             "is not null, call again with it. for_editing gives the text to change with update_print.")
     def get_print(job_id: str, page_from: int | None = None, page_to: int | None = None, max_chars: int = 20000,
-                  cursor: str | None = None) -> dict:
+                  cursor: str | None = None, for_editing: bool = False) -> dict:
         with _db(s) as conn:
             detail = library.get_job(conn, s, job_id)
             if detail is None:
@@ -126,6 +126,9 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             ranged = page_from is not None or page_to is not None
             first, last = max(1, page_from or 1), page_to if page_to is not None else 10**9
             text = edits.document_markdown(conn, s, job_id, first, last if ranged else None)
+            if text is not None and for_editing:
+                # Page markers, and picture links without their descriptions: what update_print takes back.
+                text = edits.editor_text(conn, s, job_id, first, last if ranged else None)
             if text is None:
                 if detail["status"] == "failed":
                     raise ToolError(f"This print could not be read: {detail['error'] or 'no reason was recorded'}")

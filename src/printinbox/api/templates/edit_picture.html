@@ -18,7 +18,7 @@
   <div class="field">
     <label for="f-description">Description</label>
     <textarea id="f-description" name="description" rows="6" aria-describedby="help-description">{{ values.description }}</textarea>
-    <p class="help" id="help-description">What the picture shows. Search and Hermes use these words. Leave empty to use the model's.</p>
+    <p class="help" id="help-description">What the picture shows. Search and Hermes use these words. Leave empty to use the model's: {{ original.description or "none yet" }}</p>
   </div>
   <div class="actions">
     <button type="submit" class="button">Save</button>

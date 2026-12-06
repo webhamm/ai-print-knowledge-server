@@ -57,10 +57,16 @@ def run_once(conn: sqlite3.Connection, s: Settings, client: EmbedClient, *, batc
         if vector is None:
             conn.execute("UPDATE chunks SET embed_status = 'failed' WHERE id = ?", (row["id"],))
             continue
+        # The owner may have changed the words while the model was asked: the
+        # vector is kept only if the chunk still holds the words it was made from.
+        still = conn.execute("UPDATE chunks SET embed_status = 'done' WHERE id = ? AND content = ?"
+                             " AND coalesce(heading_path, '') = ?",
+                             (row["id"], row["content"], row["heading_path"] or "")).rowcount
+        if not still:
+            continue
         conn.execute("DELETE FROM chunks_vec WHERE chunk_id = ?", (row["id"],))
         conn.execute("INSERT INTO chunks_vec(chunk_id, embedding) VALUES (?, ?)",
                      (row["id"], sqlite_vec.serialize_float32(unit(vector))))
-        conn.execute("UPDATE chunks SET embed_status = 'done' WHERE id = ?", (row["id"],))
         done += 1
     if done and not built_with:
         conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (s.embed_model,))

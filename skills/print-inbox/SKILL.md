@@ -41,7 +41,7 @@ Everything sent to the "Print Inbox" printer is kept in a searchable library: th
 1. Search before answering. Call `search_prints` with the user's own words, and narrow by date or `user` when they give one. Do not answer from memory about what a printed document says.
 2. Read what you need: `get_print` for the two or three relevant jobs (a page range for a long document), and `get_asset` where a chart or a table matters.
 3. Answer, and say where each fact comes from: the document's name, date and page.
-4. To change a print: change it only when the user asks. To rewrite text, read it with `get_print` (a page range for long documents), write the new Markdown keeping the `<!-- page N -->` marker lines when rewriting page by page, then save it with `update_print`. Tell the user in one line what changed and that it can be undone with `undo_change` or in the portal.
+4. To change a print: change it only when the user asks. To rewrite text, read it with `get_print` and `for_editing: true` (a page range for long documents): that text has a `<!-- page N -->` marker line before each page and picture links without their descriptions. Write the new Markdown keeping the marker lines to change page by page, then save it with `update_print`. Tell the user in one line what changed and that it can be undone with `undo_change` or in the portal.
 5. When a file is wanted:
    - A whole document in another format: `export_print`.
    - Something you wrote (a summary, a report, a comparison): write it in Markdown, place each picture with `![caption](asset://<asset_id>)`, then call `create_export` with the format, a title, `source_job_ids`, and the user's own words as `request`.

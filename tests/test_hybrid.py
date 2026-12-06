@@ -361,3 +361,25 @@ def test_worker_carries_on_without_the_embedding_model(s4, tmp_path):
     finally:
         conn.close()
     assert len(model.requests) == 1, "one try, then left for the next run"
+
+
+def test_a_chunk_changed_while_it_was_embedded_waits_for_its_new_words(lib, s4):
+    """An owner's edit can land while the worker is asking the model: the vector
+    made from the old words must not be kept for the new ones."""
+    from printinbox import db as _db
+
+    model = Embedder(s4)
+    answer = model._answer
+
+    def edit_meanwhile(request):
+        other = _db.connect(s4.db_path)
+        other.execute("UPDATE chunks SET content = 'Water the tomatoes daily.' WHERE content LIKE 'Water%'")
+        other.commit()
+        other.close()
+        return answer(request)
+
+    model.client = embed.EmbedClient(s4, transport=httpx.MockTransport(edit_meanwhile))
+    embeddings.run_once(lib, s4, model.client)
+    row = lib.execute("SELECT id, embed_status FROM chunks WHERE content LIKE 'Water%'").fetchone()
+    assert row["embed_status"] == "pending"
+    assert lib.execute("SELECT count(*) FROM chunks_vec WHERE chunk_id = ?", (row["id"],)).fetchone()[0] == 0

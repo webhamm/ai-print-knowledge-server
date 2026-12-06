@@ -46,7 +46,13 @@ TEXT_MAX = 2_000_000
 BY = ("portal", "hermes")
 READY = ("ready", "ready_degraded")
 
+TEXT_CHANGED = "The text changed since this draft was made."
+
 _TAG_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+# A picture link followed, on the very next lines, by the quoted description the
+# text is shown with (see markdown.apply_caption). The description is the
+# picture's own; it is taken off before saved text is read back into pages.
+_SHOWN_DESCRIPTION_RE = re.compile(r"^(!\[[^\]\n]*\]\(asset://[^)\s]+\)[ \t]*)(?:\n>[^\n]*)+", re.MULTILINE)
 _STAMP = "%Y-%m-%dT%H:%M:%S.%fZ"
 _UNREADABLE = "The edits file of this print could not be read. Fix or remove edits.json in its folder first."
 # Labels in the order details and history list them.
@@ -133,11 +139,14 @@ def saved(s: Settings, job_id: str) -> dict:
 
 def update(conn: sqlite3.Connection, s: Settings, job_id: str, *, by: str, base: str | None = None,
            title=UNSET, user=UNSET, tags=UNSET, add_tags=(), remove_tags=(), notes=UNSET, fields=UNSET,
-           pictures=UNSET, text=UNSET, page_from: int | None = None, page_to: int | None = None) -> dict:
+           pictures=UNSET, text=UNSET, page_from: int | None = None, page_to: int | None = None,
+           expect_text: str | None = None) -> dict:
     """Change any of the print's editable details. A detail left out stays as
     it is; None puts the machine's value back. `base` is the `updated_at` the
     caller started from ("" for a print never edited): a print changed since
-    then is refused with Conflict. Returns `details` after the change."""
+    then is refused with Conflict. `expect_text` is the editor text of the
+    pages the caller started from (a rewrite keeps it): if those pages read
+    differently now, the change is refused. Returns `details` after the change."""
     _check_by(by)
     with _writing(conn):
         row = _row(conn, job_id)
@@ -157,6 +166,10 @@ def update(conn: sqlite3.Connection, s: Settings, job_id: str, *, by: str, base:
             change.put("fields", "fields", _fields(fields))
         if pictures is not UNSET:
             _pictures(conn, job_id, change, pictures)
+        if expect_text is not None:
+            first, last = _range(row, job_dir, _units(data, job_dir), page_from, page_to)
+            if not _same_text(editor_text(conn, s, job_id, first, last), expect_text):
+                raise EditError(TEXT_CHANGED)
         if text is not UNSET:
             _text(conn, s, row, job_dir, change, text, page_from, page_to)
         if change.labels:
@@ -400,7 +413,8 @@ def _fields(value) -> dict | None:
 def _pictures(conn: sqlite3.Connection, job_id: str, change: _Change, pictures) -> None:
     if not isinstance(pictures, dict):
         raise EditError("Picture descriptions must be given per picture.")
-    figures = {r[0] for r in conn.execute("SELECT id FROM assets WHERE job_id = ? AND kind = 'figure'", (job_id,))}
+    figures = {r["id"]: r for r in conn.execute(
+        "SELECT id, caption, description FROM assets WHERE job_id = ? AND kind = 'figure'", (job_id,))}
     for asset_id, words in pictures.items():
         if asset_id not in figures:
             raise EditError(f"This print has no picture {asset_id!r}.")
@@ -417,6 +431,8 @@ def _pictures(conn: sqlite3.Connection, job_id: str, change: _Change, pictures) 
             limit = NAME_MAX if key == "caption" else DESCRIPTION_MAX
             if len(value) > limit:
                 raise EditError(f"The picture's {key} is longer than {limit:,} characters.")
+            if value and _same_text(figures[asset_id][key] or "", value):
+                value = ""          # the model's own words, sent back unchanged: not the owner's
             if value:
                 merged[key] = value
             else:
@@ -432,12 +448,17 @@ def _text(conn, s, row, job_dir: Path, change: _Change, text, page_from, page_to
     edit covering the range. None puts the machine's text back for the range."""
     units = _units(change.new, job_dir)
     first, last = _range(row, job_dir, units, page_from, page_to)
-    inside = [u for u in units if first <= u[0] and u[1] <= last]
+    pages = _page_count(row, job_dir)
+    whole = first == 1 and last == pages
+    # A unit is inside the range by the pages the print has now; after a
+    # reprocess that left fewer pages, the pages it had past the end go with it.
+    inside = [u for u in units if first <= u[0] and min(u[1], pages) <= last and u[0] <= pages]
+    stranded = [u for u in units if u[0] > pages]
     if text is None:
         new_units: list[Section] = []
-        gone = inside
+        gone = inside + (stranded if whole else [])
     else:
-        text = str(text)
+        text = _SHOWN_DESCRIPTION_RE.sub(r"\1", str(text).replace("\r\n", "\n"))
         if len(text) > TEXT_MAX:
             raise EditError(f"The text is longer than {TEXT_MAX:,} characters.")
         try:
@@ -453,7 +474,7 @@ def _text(conn, s, row, job_dir: Path, change: _Change, text, page_from, page_to
                 raise EditError(f"Page {missing[0]} has no marker. Keep one marker for each page, or remove them all.")
         shown = {(a, b): t for a, b, t in split_marked(editor_text(conn, s, row["id"], first, last), first, last)}
         new_units = [(a, b, t) for a, b, t in sections if _same_text(shown.get((a, b)), t) is False]
-        gone = [u for u in inside if any(u[0] <= b and u[1] >= a for a, b, _ in new_units)]
+        gone = [u for u in inside if any(u[0] <= b and min(u[1], pages) >= a for a, b, _ in new_units)]
         if not new_units:
             return
     touched = sorted({p for a, b, _ in [*new_units, *gone] for p in range(a, b + 1)})
@@ -481,6 +502,7 @@ def _range(row, job_dir: Path, units: list[Section], page_from, page_to) -> tupl
     if not 1 <= first <= last <= pages:
         raise EditError(f"This print has pages 1 to {pages}; pages {first} to {last} are not all in it.")
     for a, b, _ in units:
+        b = min(b, pages)           # pages past the end, after a reprocess, do not count
         if a <= last and b >= first and (a < first or b > last):
             raise EditError(f"Pages {a}–{b} were edited together; edit them together.")
     return first, last
@@ -514,9 +536,16 @@ def _put_units(job_dir: Path, change: _Change, units: list[Section], *, removed:
 
 
 def _same_text(shown: str | None, given: str) -> bool:
+    """Whether two texts read the same. Line breaks count (in Markdown they make
+    headings, paragraphs and table rows); spaces at line ends and Windows line
+    endings do not."""
     if shown is None:
         return False
-    return " ".join(shown.split()) == " ".join(given.split())
+    return _plain(shown) == _plain(given)
+
+
+def _plain(text: str) -> str:
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip()
 
 
 def _units(data: dict, job_dir: Path) -> list[Section]:
@@ -615,7 +644,7 @@ def editor_text(conn: sqlite3.Connection, s: Settings, job_id: str, first: int =
         unit = covered.get(page)
         if unit is not None:
             if unit[0] == page or page == first:
-                sections.append(unit)
+                sections.append((unit[0], min(unit[1], pages), unit[2]))
             continue
         blocks = [b for b in parsed.blocks if b.page_no == page]
         sections.append((page, page, link_assets(blocks_to_markdown(blocks), parsed.figures, job_id).strip()))
@@ -706,12 +735,27 @@ def _well_formed(data) -> bool:
         isinstance(tags, list) and strings(tags),
         isinstance(fields, dict) and strings(fields.values()),
         isinstance(pictures, dict) and all(isinstance(v, dict) and strings(v.values()) for v in pictures.values()),
-        isinstance(entries, list) and all(
-            isinstance(e, dict) and isinstance(e.get("n"), int) and isinstance(e.get("changed"), list)
-            and isinstance(e.get("before"), dict) for e in entries),
+        isinstance(entries, list) and all(_entry_well_formed(e) for e in entries),
         isinstance(pages, list) and all(
             isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p) for p in pages),
         isinstance(data.get("next_n", 1), int),
+    ])
+
+
+def _entry_well_formed(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    before = entry.get("before")
+    units = before.get("text", []) if isinstance(before, dict) else None
+    return all([
+        isinstance(entry.get("n"), int) and not isinstance(entry.get("n"), bool),
+        isinstance(entry.get("at"), str) and entry.get("by") in BY,
+        isinstance(entry.get("changed"), list) and all(isinstance(c, str) for c in entry["changed"]),
+        entry.get("undoes") is None or (isinstance(entry["undoes"], int) and not isinstance(entry["undoes"], bool)),
+        isinstance(before, dict),
+        isinstance(units, list) and all(
+            isinstance(u, dict) and isinstance(u.get("first"), int) and isinstance(u.get("last"), int)
+            and (u.get("file") is None or isinstance(u.get("file"), str)) for u in units),
     ])
 
 

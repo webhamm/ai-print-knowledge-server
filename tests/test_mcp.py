@@ -100,7 +100,7 @@ def test_parameters_and_defaults(lib):
     assert set(props) == {"limit", "offset", "name_contains", "user", "date_from", "date_to", "status", "tags"}
     assert required == set() and props["limit"]["default"] == 20 and props["offset"]["default"] == 0
     props, required = params("get_print")
-    assert set(props) == {"job_id", "page_from", "page_to", "max_chars", "cursor"}
+    assert set(props) == {"job_id", "page_from", "page_to", "max_chars", "cursor", "for_editing"}
     assert required == {"job_id"} and props["max_chars"]["default"] == 20000
     props, required = params("get_asset")
     assert set(props) == {"asset_id", "with_image"} and required == {"asset_id"}
