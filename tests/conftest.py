@@ -113,3 +113,81 @@ def run_worker(s):
         worker.run(s, once=True)
 
     return _run
+
+
+# --- prints for the editing tests ---------------------------------------------
+# Reading a PDF takes seconds, so each kind of print is read once per session
+# into a template library; a test gets its own copy of the folders and the index.
+
+@pytest.fixture(scope="session")
+def _read_once(tmp_path_factory):
+    """A library holding a three-page print, a two-page print with a logo on each
+    page, and a second plain print from someone else."""
+    import pdfs
+
+    from printinbox import inbox, worker
+    from printinbox.config import Settings
+
+    root = tmp_path_factory.mktemp("edit-template")
+    s = Settings(data_dir=root / "data", db_path=root / "db" / "index.sqlite")
+    docs = tmp_path_factory.mktemp("edit-docs")
+    ids = {
+        "pages": inbox.submit(s, pdfs.many_pages(docs / "pages.pdf", 3), job_name="Three pages", user_name="sam"),
+        "figure": inbox.submit(s, pdfs.logos(docs / "logos.pdf", 2), job_name="Logos", user_name="sam"),
+        "other": inbox.submit(s, pdfs.many_pages(docs / "other.pdf", 2), job_name="Other", user_name="kim"),
+    }
+    worker.run(s, once=True)
+    return s, ids
+
+
+def _copy_library(template, s, conn) -> None:
+    import shutil
+
+    from printinbox import db
+
+    shutil.copytree(template.data_dir, s.data_dir, dirs_exist_ok=True)
+    source = db.connect(template.db_path)
+    try:
+        source.backup(conn)
+    finally:
+        source.close()
+
+
+@pytest.fixture
+def processed_job(_read_once, s, conn):
+    """A read three-page print (a heading and a sentence on each page), sent by sam."""
+    template, ids = _read_once
+    _copy_library(template, s, conn)
+    return ids["pages"]
+
+
+@pytest.fixture
+def job_with_figure(_read_once, s, conn):
+    """A read two-page print with one figure on each page."""
+    template, ids = _read_once
+    _copy_library(template, s, conn)
+    return ids["figure"]
+
+
+@pytest.fixture
+def two_processed_jobs(_read_once, s, conn):
+    """Two read prints: three pages from sam, two pages from kim."""
+    template, ids = _read_once
+    _copy_library(template, s, conn)
+    return ids["pages"], ids["other"]
+
+
+@pytest.fixture
+def ready_job(s, conn):
+    """A finished print with no text: a row (title "Machine title", sent by sam) and a job folder."""
+    from printinbox import jobs, layout
+
+    job_id = "20261206T120000Z-0a1b2c3d"
+    conn.execute("INSERT INTO jobs(id, job_name, title, user_name, received_at, status, page_count, dir)"
+                 " VALUES (?, 'sent.pdf', 'Machine title', 'sam', '2026-12-06T12:00:00Z', 'ready', 1, ?)",
+                 (job_id, layout.job_rel_dir(job_id)))
+    conn.commit()
+    job_dir = layout.job_dir(s, job_id)
+    job_dir.mkdir(parents=True)
+    jobs.write_manifest(job_dir, {"id": job_id, "received_at": "2026-12-06T12:00:00Z", "stages": {}})
+    return job_id

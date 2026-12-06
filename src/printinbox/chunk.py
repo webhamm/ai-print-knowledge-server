@@ -20,7 +20,7 @@ TABLE_CHARS = 1500 * 4
 @dataclass
 class Chunk:
     seq: int
-    kind: Literal["text", "table", "image", "page"]
+    kind: Literal["text", "table", "image", "page", "note"]   # note: the owner's tags, fields and notes
     page_start: int
     page_end: int
     heading_path: str

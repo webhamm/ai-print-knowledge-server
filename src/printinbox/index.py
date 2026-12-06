@@ -66,6 +66,41 @@ def write_chunks(conn: sqlite3.Connection, job_id: str, chunks: list[Chunk]) -> 
     conn.commit()
 
 
+def replace_chunks(conn: sqlite3.Connection, job_id: str, chunks: list[Chunk]) -> None:
+    """Like `write_chunks`, but a chunk that comes out the same keeps its row and
+    its vector, so a small edit is not paid for by embedding the whole print
+    again. Does not commit: it runs inside the caller's change."""
+    def key(seq, kind, page_start, page_end, heading, content, asset):
+        return (seq, kind, page_start, page_end, heading or "", content, asset)
+
+    stored = {key(r["seq"], r["kind"], r["page_start"], r["page_end"], r["heading_path"], r["content"],
+                  r["asset_id"]): r["id"]
+              for r in conn.execute("SELECT * FROM chunks WHERE job_id = ? AND seq < ?", (job_id, CAPTION_SEQ))}
+    kept: set[int] = set()
+    added = False
+    for c in chunks:
+        asset = layout.asset_id(job_id, c.asset_kind, c.asset_seq) if c.asset_kind and c.asset_seq is not None else None
+        found = stored.get(key(c.seq, c.kind, c.page_start, c.page_end, c.heading_path, c.content, asset))
+        if found is not None and found not in kept:
+            kept.add(found)
+            chunk_id = found
+            conn.execute("DELETE FROM chunk_assets WHERE chunk_id = ?", (chunk_id,))
+        else:
+            chunk_id = conn.execute(
+                "INSERT INTO chunks(job_id, seq, kind, page_start, page_end, heading_path, content, asset_id,"
+                " embed_status) VALUES (?,?,?,?,?,?,?,?, 'pending')",
+                (job_id, c.seq, c.kind, c.page_start, c.page_end, c.heading_path, c.content, asset)).lastrowid
+            kept.add(chunk_id)
+            added = True
+        for kind, seq in c.linked:
+            conn.execute("INSERT OR IGNORE INTO chunk_assets(chunk_id, asset_id) VALUES (?, ?)",
+                         (chunk_id, layout.asset_id(job_id, kind, seq)))
+    for chunk_id in set(stored.values()) - kept:
+        conn.execute("DELETE FROM chunks WHERE id = ?", (chunk_id,))
+    if added:
+        conn.execute("UPDATE jobs SET embed_status = 'pending' WHERE id = ?", (job_id,))
+
+
 def fts_query(text: str) -> str:
     """User text → an FTS5 query that cannot raise: each word quoted, any word may match.
 
