@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import db
 from ..config import Settings
 from ..embed import EmbedClient
-from . import routes_exports, routes_files, routes_jobs, routes_ui
+from . import routes_edits, routes_exports, routes_files, routes_jobs, routes_ui
 from .deps import host_allowed, require_view
 
 _HERE = Path(__file__).parent
@@ -43,6 +43,7 @@ def create_app(s: Settings, embed_client: EmbedClient | None = None) -> FastAPI:
     viewers = [Depends(require_view)]
     app.include_router(routes_jobs.router, prefix="/api/v1", dependencies=viewers)
     app.include_router(routes_exports.router, prefix="/api/v1", dependencies=viewers)
+    app.include_router(routes_edits.router, prefix="/api/v1", dependencies=viewers)
     app.include_router(routes_files.router, prefix="/files", dependencies=viewers)
     app.include_router(routes_ui.router, dependencies=viewers)
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
