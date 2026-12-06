@@ -115,12 +115,12 @@ def fts_query(text: str) -> str:
 def search(conn: sqlite3.Connection, s: Settings | None, query: str, *, limit: int = 8,
            kinds: list[str] | None = None, date_from: str | None = None, date_to: str | None = None,
            user: str | None = None, job_ids: list[str] | None = None, include_duplicates: bool = False,
-           query_vec: list[float] | None = None) -> SearchResult:
+           query_vec: list[float] | None = None, tags: list[str] | None = None) -> SearchResult:
     """Find chunks by their words (BM25). With `query_vec`, also by meaning:
     the best by words and the nearest by meaning are merged by reciprocal rank
     fusion, so a chunk found both ways comes before one found only one way."""
     mode = "keyword" if query_vec is None else "hybrid"
-    where, args = _filters(kinds, date_from, date_to, user, job_ids, include_duplicates)
+    where, args = _filters(kinds, date_from, date_to, user, job_ids, include_duplicates, tags)
     match = fts_query(query)
     if where is None or not (match or query_vec is not None):
         return SearchResult(mode, [])
@@ -154,7 +154,8 @@ def search_text(conn: sqlite3.Connection, s: Settings, client: EmbedClient | Non
     return search(conn, s, query, query_vec=_query_vector(conn, s, client, query), **filters)
 
 
-_COLUMNS = """c.id AS chunk_id, c.job_id, j.job_name, j.title, j.received_at, j.user_name,
+_COLUMNS = """c.id AS chunk_id, c.job_id, j.job_name, coalesce(j.title_edited, j.title) AS title, j.received_at,
+               coalesce(j.user_edited, j.user_name) AS user_name,
                c.page_start, c.kind, c.heading_path, c.asset_id"""
 
 
@@ -223,7 +224,7 @@ def _query_vector(conn, s: Settings, client: EmbedClient | None, query: str) -> 
     return vector if len(vector) == int(meta.get("embed_dim") or 0) else None
 
 
-def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates) -> tuple[str | None, list]:
+def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates, tags=None) -> tuple[str | None, list]:
     """SQL conditions on chunks `c` and jobs `j`. Returns (None, []) when nothing can match."""
     parts: list[str] = []
     args: list = []
@@ -244,8 +245,13 @@ def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates) -> tu
         parts.append("j.received_at < ?")
         args.append(localtime.day_start(date_to, after=1))
     if user:
-        parts.append("lower(j.user_name) = lower(?)")
+        parts.append("lower(?) IN (lower(j.user_name), lower(coalesce(j.user_edited, '')))")
         args.append(user)
+    if tags:
+        wanted = sorted({str(t).strip().lower() for t in tags})
+        parts.append(f"j.id IN (SELECT job_id FROM job_tags WHERE tag IN ({','.join('?' * len(wanted))})"
+                     " GROUP BY job_id HAVING count(DISTINCT tag) = ?)")
+        args += [*wanted, len(wanted)]
     if not include_duplicates:
         # A reprint is hidden only while the print it copies still exists.
         parts.append("(j.duplicate_of IS NULL OR NOT EXISTS (SELECT 1 FROM jobs o WHERE o.id = j.duplicate_of))")

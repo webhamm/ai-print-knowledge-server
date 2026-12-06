@@ -3,13 +3,14 @@ questions answered once, as plain dictionaries."""
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import captions, index, inbox, jobs, layout, localtime, ops
+from . import captions, edits, index, inbox, jobs, layout, localtime, ops
 from .config import Settings
 from .parse import derive_title
 
@@ -41,11 +42,18 @@ def job_row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row | None:
 
 
 def job_summary(s: Settings, row: sqlite3.Row) -> dict:
+    """A print as lists show it: the owner's title, sender and tags where they gave any."""
+    edited = bool(row["title_edited"] or row["user_edited"] or row["notes"] or row["fields"] or row["tags"]
+                  or (layout.job_dir(s, row["id"]) / edits.TEXT_FILE).is_file())
     return {
         "job_id": row["id"],
         "job_name": row["job_name"] or "",
-        "title": row["title"] or "",
-        "user": row["user_name"] or "",
+        "title": row["title_edited"] or row["title"] or "",
+        "user": row["user_edited"] or row["user_name"] or "",
+        "original_title": row["title"] or "",
+        "original_user": row["user_name"] or "",
+        "tags": json.loads(row["tags"]) if row["tags"] else [],
+        "edited": edited,
         "client_host": row["client_host"] or "",
         "client_ip": row["client_ip"] or "",
         "printed_at": row["received_at"] or "",
@@ -61,16 +69,22 @@ def job_summary(s: Settings, row: sqlite3.Row) -> dict:
 
 def list_prints(conn: sqlite3.Connection, s: Settings, *, limit: int = 20, offset: int = 0,
                 name_contains: str | None = None, user: str | None = None, date_from: str | None = None,
-                date_to: str | None = None, status: str | None = None) -> dict:
-    """Jobs, newest first."""
+                date_to: str | None = None, status: str | None = None, tags: list[str] | None = None) -> dict:
+    """Jobs, newest first. `tags` keeps the prints that have every one of them;
+    `user` and `name_contains` match the owner's edits and what was printed."""
     where, args = [], []
     if name_contains:
         like = "%" + name_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        where.append("(title LIKE ? ESCAPE '\\' OR job_name LIKE ? ESCAPE '\\')")
-        args += [like, like]
+        where.append("(title LIKE ? ESCAPE '\\' OR title_edited LIKE ? ESCAPE '\\' OR job_name LIKE ? ESCAPE '\\')")
+        args += [like, like, like]
     if user:
-        where.append("lower(user_name) = lower(?)")
+        where.append("lower(?) IN (lower(user_name), lower(coalesce(user_edited, '')))")
         args.append(user)
+    if tags:
+        wanted = sorted({str(t).strip().lower() for t in tags})
+        where.append(f"id IN (SELECT job_id FROM job_tags WHERE tag IN ({','.join('?' * len(wanted))})"
+                     " GROUP BY job_id HAVING count(DISTINCT tag) = ?)")
+        args += [*wanted, len(wanted)]
     if date_from:
         where.append("received_at >= ?")
         args.append(localtime.day_start(date_from))
@@ -117,6 +131,9 @@ def get_job(conn: sqlite3.Connection, s: Settings, job_id: str) -> dict | None:
         pdf_url=f"{base}/files/jobs/{job_id}/document.pdf",
         markdown_url=f"{base}/api/v1/jobs/{job_id}/markdown",
     )
+    mine = edits.details(conn, s, job_id)
+    detail.update(notes=mine["notes"], fields=mine["fields"], updated_at=mine["updated_at"],
+                  text_warning=mine["text_warning"], edited_keys=mine["edited_keys"])
     return detail
 
 
@@ -187,7 +204,9 @@ def list_chunks(conn: sqlite3.Connection, job_id: str) -> list[dict]:
 def asset_dict(s: Settings, row: sqlite3.Row) -> dict:
     return {
         "asset_id": row["id"], "job_id": row["job_id"], "kind": row["kind"], "page": row["page_no"],
-        "caption": row["caption"] or "", "description": row["description"] or "",
+        "caption": row["caption_edited"] or row["caption"] or "",
+        "description": row["description_edited"] or row["description"] or "",
+        "edited": bool(row["caption_edited"] or row["description_edited"]),
         "visible_text": row["visible_text"] or "", "image_kind": row["image_kind"] or "",
         "caption_status": row["caption_status"], "width": row["width"], "height": row["height"],
         "url": f"{s.portal_base_url}/files/assets/{row['id']}",

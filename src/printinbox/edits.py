@@ -117,6 +117,18 @@ def history(s: Settings, job_id: str) -> list[dict]:
     return out
 
 
+def all_tags(conn: sqlite3.Connection) -> list[dict]:
+    """Every tag in use and on how many prints, by name."""
+    return [{"tag": r[0], "count": r[1]}
+            for r in conn.execute("SELECT tag, count(*) FROM job_tags GROUP BY tag ORDER BY tag")]
+
+
+def saved(s: Settings, job_id: str) -> dict:
+    """What the owner changed on a print, for an export: edits.json without its history."""
+    data = _load_quiet(layout.job_dir(s, job_id))
+    return {k: v for k, v in data.items() if k not in ("history", "next_n", "version")}
+
+
 # --- changing ----------------------------------------------------------------
 
 def update(conn: sqlite3.Connection, s: Settings, job_id: str, *, by: str, base: str | None = None,

@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
-from .. import export, layout, library
+from .. import edits, export, layout, library
 from ..config import Settings
 from .deps import get_conn, get_embed, get_settings, require_admin, require_same_site
 
@@ -131,7 +131,7 @@ def job_page(request: Request, job_id: str, conn: sqlite3.Connection = Depends(g
     job = library.get_job(conn, s, job_id)
     if job is None:
         raise HTTPException(404, "No such print job.")
-    markdown = library.read_markdown(s, job_id)
+    markdown = edits.document_markdown(conn, s, job_id)
     rendered = Markup(_markdown.render(library.resolve_asset_links(markdown))) if markdown else None
     pages = [{**page, "thumb_id": layout.asset_id(job_id, "thumb", page["page"])}
              for page in library.list_assets(conn, s, job_id, "page")]

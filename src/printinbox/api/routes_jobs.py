@@ -8,7 +8,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from .. import inbox, layout, library
+from .. import edits, inbox, layout, library
 from ..config import Settings
 from .deps import get_conn, get_embed, get_settings, require_admin, require_same_site
 
@@ -68,7 +68,9 @@ def job_detail(job_id: str, conn: sqlite3.Connection = Depends(get_conn),
 def job_markdown(job_id: str, resolve: bool = False, conn: sqlite3.Connection = Depends(get_conn),
                  s: Settings = Depends(get_settings)) -> PlainTextResponse:
     _job_or_404(conn, job_id)
-    text = library.read_markdown(s, job_id, resolve=resolve)
+    text = edits.document_markdown(conn, s, job_id)
+    if text is not None and resolve:
+        text = library.resolve_asset_links(text, s.portal_base_url)
     if text is None:
         raise HTTPException(404, "This job has no text yet.")
     return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")

@@ -36,7 +36,7 @@ from urllib.parse import quote
 
 from PIL import Image
 
-from . import assets, layout, library
+from . import assets, edits, layout, library
 from .ops import EXPORT_NOTE as NOTE_NAME
 from .config import Settings
 
@@ -152,12 +152,13 @@ def export_print(conn: sqlite3.Connection, s: Settings, job_id: str, format: str
     row = library.job_row(conn, job_id) if layout.is_job_id(job_id or "") else None
     if row is None:
         raise ExportError(f"No such print job: {job_id}")
-    content = library.read_markdown(s, job_id)
+    content = edits.document_markdown(conn, s, job_id)
     if content is None:
         raise ExportError("This print has no text yet; it can be exported once it has been read.")
     sheets = _job_tables(conn, s, job_id, numbers=fmt == "xlsx") if fmt in ("csv", "xlsx") else None
     return create_export(conn, s, ExportRequest(
-        format=fmt, title=row["title"] or row["job_name"] or "Untitled", content=content, sheets=sheets or None,
+        format=fmt, title=row["title_edited"] or row["title"] or row["job_name"] or "Untitled", content=content,
+        sheets=sheets or None,
         source_job_ids=[job_id], include_assets=include_assets, include_originals=include_originals,
         request=f"The whole document as {fmt}", created_by=created_by))
 
@@ -388,6 +389,10 @@ def _originals(conn, s: Settings, sources: list[str]) -> list[dict]:
             path, _, ext = original
             found.append({"job_id": job_id, "file": f"originals/{job_id}-{library.download_name(row, ext)}",
                           "path": path})
+        mine = edits.saved(s, job_id) if row is not None else {}
+        if mine:
+            found.append({"job_id": job_id, "file": f"edits/{job_id}.json",
+                          "data": json.dumps(mine, indent=2, ensure_ascii=False) + "\n"})
     return found
 
 
@@ -398,21 +403,25 @@ def _bundle(out: Path, work: Path, name: str, text: str, images: list[dict], ori
         "document": name, "source_job_ids": sources,
         "sources": [_source(conn, job_id) for job_id in sources],
         "images": images,
-        "originals": [{"job_id": o["job_id"], "file": o["file"]} for o in originals],
+        "originals": [{"job_id": o["job_id"], "file": o["file"]} for o in originals if "path" in o],
+        "edits": [{"job_id": o["job_id"], "file": o["file"]} for o in originals if "data" in o],
     }
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.writestr(name, text)
         for image in images:
             bundle.write(work / image["file"], image["file"])
         for original in originals:
-            bundle.write(original["path"], original["file"])
+            if "data" in original:           # the owner's edits, written out for the bundle
+                bundle.writestr(original["file"], original["data"])
+            else:
+                bundle.write(original["path"], original["file"])
         bundle.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 
 
 def _source(conn, job_id: str) -> dict:
     row = library.job_row(conn, job_id)
-    return {"job_id": job_id, "title": row["title"] or "", "job_name": row["job_name"] or "",
-            "printed_at": row["received_at"] or "", "user": row["user_name"] or ""}
+    return {"job_id": job_id, "title": row["title_edited"] or row["title"] or "", "job_name": row["job_name"] or "",
+            "printed_at": row["received_at"] or "", "user": row["user_edited"] or row["user_name"] or ""}
 
 
 def _pandoc(markdown: str, fmt: str, work: Path, options: list[str] | None = None) -> Path:
