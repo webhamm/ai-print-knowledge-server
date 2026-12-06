@@ -3,6 +3,7 @@ import asyncio
 import base64
 import io
 import json
+import re
 from dataclasses import dataclass
 
 import pytest
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from PIL import Image
 
-from printinbox import inbox, layout, library, mcp_server, worker
+from printinbox import db, inbox, layout, library, mcp_server, worker
 from printinbox.api.app import create_app
 from printinbox.config import Settings
 
@@ -154,6 +155,41 @@ def test_search_limit_is_clamped(lib, monkeypatch):
     for limit in (100, 0, 5):
         lib.ok("search_prints", query="7391", limit=limit)
     assert asked == [25, 1, 5]
+
+
+def test_times_and_days_are_on_the_households_clock(lib, eastern):
+    # Stored in UTC, the test page was printed at 05:34 on the 6th and the long
+    # report at 03:30 on the 6th. In New York that is 00:34 on the 6th and 22:30
+    # on the 5th, and that is what the person asking means by "today".
+    conn = db.connect(lib.s.db_path)
+    before = [tuple(row) for row in conn.execute("SELECT received_at, id FROM jobs")]
+    conn.executemany("UPDATE jobs SET received_at = ? WHERE id = ?",
+                     [("2026-12-06T05:34:17Z", lib.job_id), ("2026-12-06T03:30:00Z", lib.long_id)])
+    conn.commit()
+    try:
+        jobs = {j["job_id"]: j for j in lib.ok("list_prints")["jobs"]}
+        assert jobs[lib.job_id]["printed_at"] == "2026-12-06 00:34 EST"
+        assert jobs[lib.long_id]["printed_at"] == "2026-12-05 22:30 EST"
+        assert [j["job_id"] for j in lib.ok("list_prints", date_from="2026-12-06")["jobs"]] == [lib.job_id]
+        assert [j["job_id"] for j in lib.ok("list_prints", date_to="2026-12-05")["jobs"]] == [lib.long_id]
+        assert [j["job_id"] for j in lib.ok("list_prints", date_from="2026-12-05", date_to="2026-12-05")["jobs"]] \
+            == [lib.long_id]
+
+        hits = lib.ok("search_prints", query="7391", date_from="2026-12-06")["results"]
+        assert hits and {h["job_id"] for h in hits} == {lib.job_id}
+        assert {h["printed_at"] for h in hits} == {"2026-12-06 00:34 EST"}
+        earlier = lib.ok("search_prints", query="7391", date_to="2026-12-05")["results"]
+        assert lib.job_id not in {h["job_id"] for h in earlier}
+
+        assert lib.ok("get_print", job_id=lib.job_id)["metadata"]["printed_at"] == "2026-12-06 00:34 EST"
+        assert lib.ok("inbox_status")["last_job_at"] == "2026-12-06 00:34 EST"
+        lib.ok("export_print", job_id=lib.job_id, format="md")
+        made = lib.ok("list_exports", limit=1)["exports"][0]["created_at"]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d E[SD]T", made), made
+    finally:
+        conn.executemany("UPDATE jobs SET received_at = ? WHERE id = ?", before)
+        conn.commit()
+        conn.close()
 
 
 def test_list_prints(lib):

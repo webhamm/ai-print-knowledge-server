@@ -140,6 +140,43 @@ def test_a_computer_name_that_is_not_a_plain_name_is_not_written(box):
     assert "\nPORTAL_BASE_URL=" not in "\n" + (box.install / ".env").read_text()
 
 
+def test_a_new_install_keeps_this_computers_time_zone(box):
+    # Without it the containers run on UTC: Hermes would give every time some
+    # hours off, and "today" would end in the early evening.
+    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    plan = box(INSTALL, "--dry-run")
+    assert "America/Chicago" in plan.stdout and not box.install.exists()
+    assert box(INSTALL, "--yes").returncode == 0
+    assert "TZ=America/Chicago" in (box.install / ".env").read_text().splitlines()
+
+
+def test_settings_without_a_time_zone_get_one(box):
+    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    box.install.mkdir()
+    (box.install / ".env").write_text("PORTAL_PASSWORD=keep-me\n# TZ=UTC\n")
+    assert box(INSTALL, "--yes").returncode == 0
+    lines = (box.install / ".env").read_text().splitlines()
+    assert "PORTAL_PASSWORD=keep-me" in lines and "TZ=America/Chicago" in lines
+
+
+def test_a_time_zone_already_chosen_is_kept(box):
+    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    box.install.mkdir()
+    (box.install / ".env").write_text("TZ=Europe/Berlin\n")
+    plan = box(INSTALL, "--dry-run")
+    assert "Europe/Berlin" in plan.stdout and "America/Chicago" not in plan.stdout
+    assert box(INSTALL, "--yes").returncode == 0
+    text = (box.install / ".env").read_text()
+    assert "TZ=Europe/Berlin" in text and "America/Chicago" not in text
+
+
+@pytest.mark.parametrize("zone", ["bad zone; rm -rf", "../../etc/passwd", "$(id)"])
+def test_a_time_zone_that_is_not_a_plain_zone_name_is_not_written(box, zone):
+    box.env["PRINTINBOX_TZ"] = zone
+    assert box(INSTALL, "--yes").returncode == 0
+    assert "\nTZ=" not in "\n" + (box.install / ".env").read_text()
+
+
 def test_reinstall_unloads_before_loading(box):
     assert box(INSTALL, "--yes").returncode == 0
     first = len(box.calls())

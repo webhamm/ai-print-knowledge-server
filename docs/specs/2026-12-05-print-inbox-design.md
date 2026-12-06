@@ -441,6 +441,11 @@ with a local ending such as `.local`, or the host of `PORTAL_BASE_URL`; any
 other name gets 421, so a website cannot reach the portal under a name of
 its own.
 
+Times are stored in UTC. The tools give them on the clock set by `TZ`, as
+`2026-12-06 00:34 EST`, because Hermes repeats a time as it is given; and
+`date_from` and `date_to`, here and in the REST API, are days on that clock.
+The macOS installer sets `TZ` from the computer when the settings have none.
+
 | Tool | Parameters | Returns |
 |---|---|---|
 | `search_prints` | `query: str`, `limit: int = 8` (max 25), `kinds: list["text","table","image","page"] \| None`, `date_from: str \| None`, `date_to: str \| None` (ISO dates), `user: str \| None`, `job_ids: list[str] \| None`, `include_duplicates: bool = false` | `{mode: "hybrid"\|"keyword", results: [{chunk_id, job_id, job_name, title, printed_at, user, page, kind, heading, snippet, score, assets: [{asset_id, kind, caption, url}]}]}` |

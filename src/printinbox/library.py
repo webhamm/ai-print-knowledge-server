@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import captions, index, inbox, jobs, layout, ops
+from . import captions, index, inbox, jobs, layout, localtime, ops
 from .config import Settings
 from .parse import derive_title
 
@@ -70,11 +70,11 @@ def list_prints(conn: sqlite3.Connection, s: Settings, *, limit: int = 20, offse
         where.append("lower(user_name) = lower(?)")
         args.append(user)
     if date_from:
-        where.append("substr(received_at, 1, 10) >= ?")
-        args.append(str(date_from)[:10])
+        where.append("received_at >= ?")
+        args.append(localtime.day_start(date_from))
     if date_to:
-        where.append("substr(received_at, 1, 10) <= ?")
-        args.append(str(date_to)[:10])
+        where.append("received_at < ?")
+        args.append(localtime.day_start(date_to, after=1))
     if status:
         where.append("status = ?")
         args.append(status)

@@ -17,6 +17,7 @@
 #   PRINTINBOX_DATA          documents folder   (default: from .env, else ~/PrintInbox)
 #   PRINTINBOX_INSTALL_DIR   installed copies   (default ~/.print-inbox)
 #   PRINTINBOX_AGENTS_DIR    launch agents      (default ~/Library/LaunchAgents)
+#   PRINTINBOX_TZ            time zone          (default: from .env, else this computer's)
 #   PRINTINBOX_LAUNCHCTL, PRINTINBOX_PODMAN     programs to call (for tests)
 set -eu
 
@@ -80,6 +81,25 @@ else
     set_portal=""
 fi
 
+# The containers' clock. Left at UTC, Hermes would give every time some hours
+# off, a day would end in the early evening and the nightly copy of the index
+# would run at the wrong hour, so a settings file without a time zone is given
+# this computer's.
+zone=$(setting TZ "$install_dir/.env")
+[ -n "$zone" ] || [ -f "$install_dir/.env" ] || zone=$(setting TZ "$project/.env")
+zone_note="kept from the settings file"
+if [ -z "$zone" ]; then
+    zone=${PRINTINBOX_TZ:-}
+    [ -n "$zone" ] || zone=$(readlink /etc/localtime 2>/dev/null | sed -n 's|^.*/zoneinfo/||p')
+    case "$zone" in
+        ''|*[!A-Za-z0-9_+/-]*|/*|*..*) zone=""; zone_note="not set: this computer's time zone could not be read" ;;
+        *) zone_note="written to the settings file" ;;
+    esac
+    set_zone=$zone
+else
+    set_zone=""
+fi
+
 if [ -f "$install_dir/.env" ]; then
     settings_note="kept as it is"
 elif [ -f "$project/.env" ]; then
@@ -98,6 +118,8 @@ This will:
      Settings file there: .env, $settings_note.
      Portal address for other devices: ${portal:-http://localhost:8630}
        ($portal_note; change PORTAL_BASE_URL in .env to use another)
+     Time zone: ${zone:-UTC}
+       ($zone_note; change TZ in .env to use another)
 
   2. Create the documents folder
        $data
@@ -175,6 +197,9 @@ fi
 if [ -n "$set_portal" ] && [ -z "$(setting PORTAL_BASE_URL "$env_file")" ]; then
     printf '\n# Set by install-macos.sh: the address other devices open the portal at.\nPORTAL_BASE_URL=%s\n' \
         "$set_portal" >> "$env_file"
+fi
+if [ -n "$set_zone" ] && [ -z "$(setting TZ "$env_file")" ]; then
+    printf '\n# Set by install-macos.sh: the clock times are told by.\nTZ=%s\n' "$set_zone" >> "$env_file"
 fi
 
 # Escape for XML, then for the right-hand side of sed's s|||.

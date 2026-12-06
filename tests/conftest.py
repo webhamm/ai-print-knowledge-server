@@ -31,6 +31,19 @@ def offline():
 
 
 @pytest.fixture
+def eastern(monkeypatch):
+    """The process clock set to New York for one test: five hours behind UTC in
+    winter, four in summer."""
+    import time
+
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.fixture
 def s(tmp_path):
     from printinbox.config import Settings
 

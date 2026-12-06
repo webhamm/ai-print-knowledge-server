@@ -8,7 +8,7 @@ from typing import Literal
 
 import sqlite_vec
 
-from . import layout
+from . import layout, localtime
 from .chunk import Chunk
 from .config import RemoteInferenceBlocked, Settings
 from .embed import EmbedClient, EmbedUnavailable
@@ -203,11 +203,11 @@ def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates) -> tu
         parts.append(f"c.job_id IN ({','.join('?' * len(job_ids))})")
         args += list(job_ids)
     if date_from:
-        parts.append("substr(j.received_at, 1, 10) >= ?")
-        args.append(str(date_from)[:10])
+        parts.append("j.received_at >= ?")
+        args.append(localtime.day_start(date_from))
     if date_to:
-        parts.append("substr(j.received_at, 1, 10) <= ?")
-        args.append(str(date_to)[:10])
+        parts.append("j.received_at < ?")
+        args.append(localtime.day_start(date_to, after=1))
     if user:
         parts.append("lower(j.user_name) = lower(?)")
         args.append(user)

@@ -28,7 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image as PILImage
 from pydantic import BaseModel, Field
 
-from . import assets, db, export, layout, library
+from . import assets, db, export, layout, library, localtime
 from .config import Settings
 from .embed import EmbedClient
 from .markdown import apply_caption, link_assets
@@ -49,7 +49,8 @@ INSTRUCTIONS = (
     "(each with a description) and the original file. Search before answering a question about something "
     "that was printed, and say where each fact comes from (document name, date, page). To put a picture into "
     "an export, write ![caption](asset://<asset_id>) in the Markdown. Give download_url to the user exactly "
-    "as a tool returns it."
+    "as a tool returns it. Times are on the household's own clock and name their time zone; date_from and "
+    "date_to are days on that clock."
 )
 
 _JOB_KEYS = ("job_id", "job_name", "title", "user", "client_host", "printed_at", "pages", "status",
@@ -60,6 +61,7 @@ _ASSET_KEYS = ("asset_id", "job_id", "kind", "page", "caption", "description", "
 _EXPORT_KEYS = ("export_id", "title", "format", "filename", "created_at", "size_bytes", "download_url")
 _STATUS_KEYS = ("queue_depth", "processing", "failed", "last_job_at", "vision_ok", "embeddings_ok", "disk_free_gb")
 _READABLE = ("figure", "table", "page", "thumb")
+_TIME_KEYS = ("printed_at", "created_at", "last_job_at")
 
 Kind = Literal["text", "table", "image", "page"]
 Assets = Literal["none", "referenced", "all"]
@@ -87,9 +89,10 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
                       date_to: str | None = None, user: str | None = None, job_ids: list[str] | None = None,
                       include_duplicates: bool = False) -> dict:
         with _db(s) as conn:
-            return library.search(conn, s, query, client=embedder, limit=max(1, min(int(limit), SEARCH_MAX)),
-                                  kinds=kinds, date_from=date_from, date_to=date_to, user=user, job_ids=job_ids,
-                                  include_duplicates=include_duplicates)
+            return _local(library.search(
+                conn, s, query, client=embedder, limit=max(1, min(int(limit), SEARCH_MAX)), kinds=kinds,
+                date_from=date_from, date_to=date_to, user=user, job_ids=job_ids,
+                include_duplicates=include_duplicates))
 
     @server.tool(description="List print jobs, newest first, when the user asks what was printed, by whom or when.")
     def list_prints(limit: int = 20, offset: int = 0, name_contains: str | None = None, user: str | None = None,
@@ -98,7 +101,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             listing = library.list_prints(conn, s, limit=max(1, min(int(limit), LIST_MAX)), offset=max(0, int(offset)),
                                           name_contains=name_contains, user=user, date_from=date_from,
                                           date_to=date_to, status=status)
-        return {"total": listing["total"], "jobs": [_only(job, _JOB_KEYS) for job in listing["jobs"]]}
+        return _local({"total": listing["total"], "jobs": [_only(job, _JOB_KEYS) for job in listing["jobs"]]})
 
     @server.tool(description="Read one printed document as Markdown, whole or a range of pages; when next_cursor "
                              "is not null, call again with it for the rest.")
@@ -124,7 +127,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             rows = [r for r in rows if r["kind"] != "page"]
         start, end = _window(text, cursor, max_chars)
         return {
-            "metadata": _only(detail, _METADATA_KEYS),
+            "metadata": _local(_only(detail, _METADATA_KEYS)),
             "markdown": text[start:end],
             "assets": [_only(library.asset_dict(s, r), ("asset_id", "kind", "page", "caption", "url")) for r in rows],
             "next_cursor": str(end) if end < len(text) else None,
@@ -193,13 +196,13 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
     def list_exports(limit: int = 20) -> dict:
         with _db(s) as conn:
             listing = export.list_exports(conn, s, limit=max(1, min(int(limit), LIST_MAX)))
-        return {"exports": [_only(item, _EXPORT_KEYS) for item in listing["exports"]]}
+        return _local({"exports": [_only(item, _EXPORT_KEYS) for item in listing["exports"]]})
 
     @server.tool(description="Check whether prints are still being read, whether any failed, and whether picture "
                              "descriptions and search by meaning are working.")
     def inbox_status() -> dict:
         with _db(s) as conn:
-            return _only(library.status(conn, s), _STATUS_KEYS)
+            return _local(_only(library.status(conn, s), _STATUS_KEYS))
 
     return server
 
@@ -239,6 +242,17 @@ def _reported() -> Iterator[None]:
 
 def _only(record: dict, keys: tuple[str, ...]) -> dict:
     return {key: record[key] for key in keys}
+
+
+def _local(result):
+    """The same result with its times on the household's clock. Hermes repeats
+    a time as it is given, so a UTC time would be read out as the local one."""
+    if isinstance(result, dict):
+        return {key: localtime.to_local(value) if key in _TIME_KEYS else _local(value)
+                for key, value in result.items()}
+    if isinstance(result, list):
+        return [_local(item) for item in result]
+    return result
 
 
 def _window(text: str, cursor: str | None, max_chars: int) -> tuple[int, int]:
