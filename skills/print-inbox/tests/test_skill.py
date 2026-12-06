@@ -13,7 +13,7 @@ SKILL = REPO / "skills" / "print-inbox" / "SKILL.md"
 SERVER = REPO / "print-inbox" / "src" / "printinbox" / "mcp_server.py"
 INSTALL = REPO / "print-inbox" / "scripts" / "install-hermes.sh"
 TOOLS = ["search_prints", "list_prints", "get_print", "get_asset", "create_export", "export_print", "publish_file",
-         "list_exports", "inbox_status"]
+         "list_exports", "inbox_status", "update_print", "list_tags", "print_history", "undo_change"]
 
 
 def parts() -> tuple[dict, str]:
@@ -40,7 +40,8 @@ def test_skill_names_the_tools_the_server_has():
     _, body = parts()
     mentioned = set(re.findall(r"`([a-z]+_[a-z_]+)`", body))
     assert {name for name in mentioned if name.endswith(("_prints", "_print", "_export", "_exports", "_file",
-                                                         "_asset", "_status"))} == set(TOOLS)
+                                                         "_asset", "_status", "_history", "_change"))
+            or name == "list_tags"} == set(TOOLS)
 
 
 def test_skill_states_the_rules():

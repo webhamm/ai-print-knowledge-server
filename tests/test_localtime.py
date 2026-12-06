@@ -41,3 +41,7 @@ def test_a_day_starts_at_local_midnight(eastern):
 def test_a_day_that_cannot_be_read_is_passed_on_as_text(eastern):
     assert localtime.day_start("garbage") == "garbage"
     assert localtime.day_start("2026-12") == "2026-12"
+
+
+def test_stamps_to_the_microsecond_are_told_too(eastern):
+    assert localtime.to_local("2026-12-06T05:34:17.123456Z") == "2026-12-06 00:34 EST"

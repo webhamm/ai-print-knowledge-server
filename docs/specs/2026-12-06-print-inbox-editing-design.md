@@ -1,7 +1,8 @@
 # Print Inbox: Editing a Print's Details — Design
 
 Date: 2026-12-06
-Status: proposed, awaiting review
+Status: accepted 2026-12-06; built on feat/print-inbox
+Plan: `docs/superpowers/plans/2026-12-06-print-inbox-editing.md`
 Builds on: `docs/superpowers/specs/2026-12-05-print-inbox-design.md`
 
 ## 1. What this is and why
