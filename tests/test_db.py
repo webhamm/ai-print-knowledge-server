@@ -41,19 +41,19 @@ def fts_ids(conn, query):
 def test_migrate_creates_all_tables(conn):
     names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert {"jobs", "assets", "chunks", "chunk_assets", "chunks_fts", "chunks_vec",
-            "exports", "events", "meta"} <= names
+            "exports", "events", "meta", "job_tags", "drafts"} <= names
 
 
 def test_migrate_is_idempotent(conn):
     add_job(conn)
     conn.commit()
-    assert db.migrate(conn) == 1 == db.SCHEMA_VERSION
+    assert db.migrate(conn) == 2 == db.SCHEMA_VERSION
     assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
 
 
 def test_meta_records_schema_and_embedding(conn):
     meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
-    assert meta["schema_version"] == "1"
+    assert meta["schema_version"] == "2"
     assert meta["embed_dim"] == "768"
 
 
@@ -70,6 +70,7 @@ def test_job_columns_match_spec(conn):
         "client_ip", "received_at", "source_format", "source_sha256", "size_bytes", "page_count",
         "status", "caption_status", "embed_status", "parse_engine", "ocr_used", "duplicate_of",
         "attempts", "locked_by", "locked_at", "error", "dir", "created_at", "updated_at",
+        "title_edited", "user_edited", "notes", "fields", "tags", "edited_at",
     }
 
 
@@ -79,6 +80,7 @@ def test_asset_columns_match_spec(conn):
         "id", "job_id", "kind", "page_no", "seq", "path", "mime", "sha256", "width", "height",
         "bbox", "caption", "description", "visible_text", "image_kind", "caption_status",
         "caption_model", "caption_attempts", "caption_next_at", "caption_error",
+        "caption_edited", "description_edited",
     }
 
 
@@ -169,9 +171,57 @@ def test_two_connections_share_the_file(tmp_path):
     a = db.connect(path)
     db.migrate(a)
     b = db.connect(path)
-    assert db.migrate(b) == 1
+    assert db.migrate(b) == db.SCHEMA_VERSION
     add_job(a)
     a.commit()
     assert b.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
     a.close()
     b.close()
+
+
+def _migrate_v1_only(conn):
+    conn.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+    for statement in db._SCHEMA_V1:
+        conn.execute(statement.format(embed_dim=768))
+    conn.executemany("INSERT INTO meta(key, value) VALUES (?, ?)",
+                     [("schema_version", "1"), ("embed_dim", "768"), ("embed_model", "")])
+    conn.commit()
+
+
+def test_migrate_from_version_1_adds_editing(tmp_path):
+    conn = db.connect(tmp_path / "i.sqlite")
+    _migrate_v1_only(conn)
+    conn.execute("INSERT INTO jobs(id, title, job_name) VALUES ('j', 'Old', 'sent')")
+    conn.execute("INSERT INTO chunks(job_id, seq, content) VALUES ('j', 0, 'body')")
+    conn.commit()
+    assert db.migrate(conn) == 2
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+    assert {"title_edited", "user_edited", "notes", "fields", "tags", "edited_at"} <= cols
+    assert {"caption_edited", "description_edited"} <= {r[1] for r in conn.execute("PRAGMA table_info(assets)")}
+    assert conn.execute("SELECT title FROM jobs WHERE id='j'").fetchone()[0] == "Old"
+    assert db.migrate(conn) == 2
+    conn.execute("UPDATE jobs SET title_edited = 'Renamed offer' WHERE id = 'j'")
+    assert conn.execute("SELECT 1 FROM chunks_fts WHERE chunks_fts MATCH 'renamed'").fetchone()
+
+
+def test_edited_title_is_searchable(conn):
+    conn.execute("INSERT INTO jobs(id, title, job_name) VALUES ('j', 'Machine', 'sent')")
+    conn.execute("INSERT INTO chunks(job_id, seq, content) VALUES ('j', 0, 'body')")
+    conn.execute("UPDATE jobs SET title_edited = 'Reddit offer' WHERE id = 'j'")
+    hit = conn.execute("SELECT job_name FROM chunks_fts WHERE chunks_fts MATCH 'reddit'").fetchone()
+    assert hit is not None and "Reddit offer" in hit[0]
+    conn.execute("INSERT INTO chunks(job_id, seq, content) VALUES ('j', 1, 'more')")
+    assert conn.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH 'reddit'").fetchone()[0] == 2
+
+
+def test_tags_and_drafts_go_with_their_job(conn):
+    conn.execute("INSERT INTO jobs(id) VALUES ('j')")
+    conn.execute("INSERT INTO job_tags(job_id, tag) VALUES ('j', 'jobs')")
+    conn.execute("INSERT INTO drafts(id, job_id, status, created_at) VALUES ('d', 'j', 'pending', 'now')")
+    conn.execute("DELETE FROM jobs WHERE id = 'j'")
+    assert conn.execute("SELECT count(*) FROM job_tags").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM drafts").fetchone()[0] == 0
+
+
+def test_new_database_is_version_2(conn):
+    assert db.schema_version(conn) == 2

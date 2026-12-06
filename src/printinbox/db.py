@@ -7,7 +7,7 @@ from pathlib import Path
 
 import sqlite_vec
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 JOB_STATUSES = ("received", "normalizing", "parsing", "indexing", "ready", "ready_degraded", "failed")
 
@@ -123,6 +123,50 @@ _SCHEMA_V1 = [
 ]
 
 
+# Version 2: the owner's edits. The machine's values stay in their columns; an
+# edited value sits beside it and readers prefer it. Search follows the edited title.
+_SCHEMA_V2 = [
+    "ALTER TABLE jobs ADD COLUMN title_edited TEXT",
+    "ALTER TABLE jobs ADD COLUMN user_edited TEXT",
+    "ALTER TABLE jobs ADD COLUMN notes TEXT",
+    "ALTER TABLE jobs ADD COLUMN fields TEXT",
+    "ALTER TABLE jobs ADD COLUMN tags TEXT",
+    "ALTER TABLE jobs ADD COLUMN edited_at TEXT",
+    "ALTER TABLE assets ADD COLUMN caption_edited TEXT",
+    "ALTER TABLE assets ADD COLUMN description_edited TEXT",
+    """
+    CREATE TABLE job_tags(
+      job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL,
+      PRIMARY KEY(job_id, tag))
+    """,
+    "CREATE INDEX job_tags_tag ON job_tags(tag)",
+    """
+    CREATE TABLE drafts(
+      id TEXT PRIMARY KEY,
+      job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      created_at TEXT)
+    """,
+    "CREATE INDEX drafts_status ON drafts(status, created_at)",
+    "DROP TRIGGER chunks_fts_insert",
+    """
+    CREATE TRIGGER chunks_fts_insert AFTER INSERT ON chunks BEGIN
+      INSERT INTO chunks_fts(rowid, content, heading_path, job_name)
+      VALUES (new.id, new.content, coalesce(new.heading_path, ''),
+              (SELECT coalesce(title_edited, title, '') || ' ' || coalesce(job_name, '') FROM jobs WHERE id = new.job_id));
+    END
+    """,
+    "DROP TRIGGER jobs_fts_names",
+    """
+    CREATE TRIGGER jobs_fts_names AFTER UPDATE OF title, title_edited, job_name ON jobs BEGIN
+      UPDATE chunks_fts SET job_name = coalesce(new.title_edited, new.title, '') || ' ' || coalesce(new.job_name, '')
+      WHERE rowid IN (SELECT id FROM chunks WHERE job_id = new.id);
+    END
+    """,
+]
+
+
 def connect(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
     """Open the index: WAL, a 5 s busy wait, foreign keys, vectors, rows by name.
 
@@ -154,7 +198,7 @@ def schema_version(conn: sqlite3.Connection) -> int:
 
 
 def migrate(conn: sqlite3.Connection, *, embed_dim: int = 768) -> int:
-    """Bring the schema up to SCHEMA_VERSION. Safe to call from two processes at once."""
+    """Bring the schema up to SCHEMA_VERSION, one version at a time. Safe to call from two processes at once."""
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
@@ -167,6 +211,10 @@ def migrate(conn: sqlite3.Connection, *, embed_dim: int = 768) -> int:
                 "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
                 [("schema_version", "1"), ("embed_dim", str(int(embed_dim))), ("embed_model", "")],
             )
+        if schema_version(conn) < 2:
+            for statement in _SCHEMA_V2:
+                conn.execute(statement)
+            conn.execute("UPDATE meta SET value = '2' WHERE key = 'schema_version'")
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
