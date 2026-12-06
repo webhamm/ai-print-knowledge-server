@@ -2,6 +2,8 @@
 {% block main %}
 <form class="filters" method="get" action="/">
   <label>Printed by <input type="text" name="user" value="{{ filters.user }}" placeholder="anyone"></label>
+  <label>Tag <input type="text" name="tag" value="{{ filters.tag }}" list="tag-filter" placeholder="any"></label>
+  <datalist id="tag-filter">{% for tag in all_tags %}<option value="{{ tag }}">{% endfor %}</datalist>
   <label>From <input type="date" name="date_from" value="{{ filters.date_from }}"></label>
   <label>To <input type="date" name="date_to" value="{{ filters.date_to }}"></label>
   <label>Status
@@ -21,9 +23,9 @@
 </section>
 {% if pages > 1 %}
 <nav class="pager">
-  {% if page > 1 %}<a href="?page={{ page - 1 }}&user={{ filters.user | urlencode }}&status={{ filters.status | urlencode }}&date_from={{ filters.date_from | urlencode }}&date_to={{ filters.date_to | urlencode }}">Newer</a>{% endif %}
+  {% if page > 1 %}<a href="?page={{ page - 1 }}&user={{ filters.user | urlencode }}&status={{ filters.status | urlencode }}&date_from={{ filters.date_from | urlencode }}&date_to={{ filters.date_to | urlencode }}{{ tag_query }}">Newer</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="?page={{ page + 1 }}&user={{ filters.user | urlencode }}&status={{ filters.status | urlencode }}&date_from={{ filters.date_from | urlencode }}&date_to={{ filters.date_to | urlencode }}">Older</a>{% endif %}
+  {% if page < pages %}<a href="?page={{ page + 1 }}&user={{ filters.user | urlencode }}&status={{ filters.status | urlencode }}&date_from={{ filters.date_from | urlencode }}&date_to={{ filters.date_to | urlencode }}{{ tag_query }}">Older</a>{% endif %}
 </nav>
 {% endif %}
 {% elif filtered %}

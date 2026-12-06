@@ -17,5 +17,6 @@
       {% if job.duplicate_of %}<span class="badge badge-soft">Reprint</span>{% endif %}
     </p>
     {% if job.status == "failed" and job.error %}<p class="error">{{ job.error }}</p>{% endif %}
+    {% if job.tags %}<ul class="tags" aria-label="Tags">{% for tag in job.tags %}<li><a class="tag" href="/?tag={{ tag | urlencode }}">{{ tag }}</a></li>{% endfor %}</ul>{% endif %}
   </div>
 </article>

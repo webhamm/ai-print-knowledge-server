@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Edit picture description · {{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
+{% block main %}
+<h1>Edit picture description</h1>
+<p><a href="/jobs/{{ job.job_id }}#asset-{{ picture.asset_id }}">Back to this print</a></p>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<section class="panel">
+<img class="edit-picture" src="/files/assets/{{ picture.asset_id }}?w=640" alt="{{ values.caption }}">
+<form class="edit-form" method="post" action="/jobs/{{ job.job_id }}/pictures/{{ picture.asset_id }}">
+  <input type="hidden" name="base" value="{{ base }}">
+  <div class="field">
+    <label for="f-caption">Caption</label>
+    <input type="text" id="f-caption" name="caption" value="{{ values.caption }}" aria-describedby="help-caption">
+    <p class="help" id="help-caption">A short name for the picture. Leave empty to use the model's: {{ original.caption or "none" }}</p>
+  </div>
+  <div class="field">
+    <label for="f-description">Description</label>
+    <textarea id="f-description" name="description" rows="6" aria-describedby="help-description">{{ values.description }}</textarea>
+    <p class="help" id="help-description">What the picture shows. Search and Hermes use these words. Leave empty to use the model's.</p>
+  </div>
+  <div class="actions">
+    <button type="submit" class="button">Save</button>
+    <a class="button" href="/jobs/{{ job.job_id }}#asset-{{ picture.asset_id }}">Cancel</a>
+  </div>
+</form>
+</section>
+{% endblock %}

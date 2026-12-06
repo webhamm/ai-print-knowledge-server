@@ -1,0 +1,27 @@
+<h3>Changes</h3>
+{% if not changes %}
+<p class="muted">Nothing has been changed by hand.</p>
+{% else %}
+<ol class="changes">
+  {% for c in changes %}
+  <li>
+    <span class="change-n">Change {{ c.n }}</span>
+    <time datetime="{{ c.at }}">{{ c.at | when }}</time>
+    <span class="change-by">{% if c.by == "portal" %}from the portal{% else %}from Hermes{% endif %}</span>
+    <span class="change-what">{{ c.what }}</span>
+    {% if c.undoes %}<span class="muted">(undoes change {{ c.undoes }})</span>{% endif %}
+    {% if c.undone %}
+      <span class="badge badge-soft">undone</span>
+    {% elif c.undoable %}
+      <form method="post" action="/jobs/{{ job_id }}/undo">
+        <input type="hidden" name="n" value="{{ c.n }}">
+        <input type="hidden" name="base" value="{{ base }}">
+        <button type="submit" class="button">Undo</button>
+      </form>
+    {% elif c.blocked_by %}
+      <span class="muted">undo change {{ c.blocked_by }} first</span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}

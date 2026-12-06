@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Rewrite with AI · {{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
+{% block main %}
+<h1>Rewrite with AI</h1>
+<p><a href="/jobs/{{ job.job_id }}">Back to this print</a></p>
+
+<p>Instruction: <q>{{ draft.instruction }}</q></p>
+<p class="muted">Pages: {% if draft.first == draft.last %}page {{ draft.first }}{% else %}pages {{ draft.first }} to {{ draft.last }}{% endif %}</p>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<section id="draft" class="panel"
+  {% if draft.status in ("pending", "running") %}
+    hx-get="/jobs/{{ job.job_id }}/drafts/{{ draft.id }}"
+    hx-trigger="every 5s"
+    hx-select="#draft"
+    hx-swap="outerHTML"
+  {% endif %}>
+
+  {% if draft.status in ("pending", "running") %}
+    <p>Rewriting… this page updates by itself.</p>
+
+  {% elif draft.status == "failed" %}
+    <p class="error">{{ draft.error }}</p>
+    <p><a href="/jobs/{{ job.job_id }}">Back to this print</a></p>
+
+  {% elif draft.status == "ready" %}
+    <div class="compare">
+      <div>
+        <h3>Now</h3>
+        <pre class="plain">{{ draft.current }}</pre>
+      </div>
+      <div>
+        <h3>Rewritten</h3>
+        <pre class="plain">{{ draft.text }}</pre>
+      </div>
+    </div>
+    <div class="actions">
+      <form method="post" action="/jobs/{{ job.job_id }}/drafts/{{ draft.id }}/keep">
+        <input type="hidden" name="base" value="{{ base }}">
+        <button type="submit" class="button">Keep</button>
+      </form>
+      <form method="post" action="/jobs/{{ job.job_id }}/drafts/{{ draft.id }}/discard">
+        <input type="hidden" name="base" value="{{ base }}">
+        <button type="submit" class="button danger">Throw away</button>
+      </form>
+    </div>
+
+  {% elif draft.status == "kept" %}
+    <p>This rewrite was kept.</p>
+    <p><a href="/jobs/{{ job.job_id }}">Back to this print</a></p>
+
+  {% endif %}
+</section>
+{% endblock %}

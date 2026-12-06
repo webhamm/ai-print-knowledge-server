@@ -1,27 +1,38 @@
 {% extends "base.html" %}
 {% block title %}{{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
 {% block main %}
+{% macro revert(what) %}<form class="revert" method="post" action="/jobs/{{ job.job_id }}/revert"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="base" value="{{ base }}"><button type="submit" class="link">Revert to original</button></form>{% endmacro %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <header class="job-head"{% if job.unfinished %} hx-get="/jobs/{{ job.job_id }}" hx-trigger="every 5s" hx-select="main"{% endif %}>
-  <h1>{{ job.title or job.job_name or "Untitled" }}</h1>
+  <h1>{{ job.title or job.job_name or "Untitled" }}{% if "title" in d.edited_keys %} <span class="edited" title="Read from the document as: {{ d.original_title or '(no title)' }}">edited</span>{% endif %}</h1>
+  {% if "title" in d.edited_keys %}<p class="meta">Read from the document as: {{ d.original_title or "(no title)" }} {{ revert("title") }}</p>{% endif %}
+  {% if d.tags %}<ul class="tags" aria-label="Tags">{% for tag in d.tags %}<li><a class="tag" href="/?tag={{ tag | urlencode }}">{{ tag }}</a></li>{% endfor %}</ul>{% endif %}
   <p class="state">
     <span class="badge badge-{{ job.status }}">{{ job.status_label }}</span>
     {% if job.progress %}<span class="progress">{{ job.progress }}</span>{% endif %}
     {% if job.duplicate_of %}<a class="badge badge-soft" href="/jobs/{{ job.duplicate_of }}">Reprint of an earlier job</a>{% endif %}
   </p>
   {% if job.status == "failed" and job.error %}<p class="error">{{ job.error }}</p>{% endif %}
+  {% if d.text_warning %}<p class="error">{{ d.text_warning }}</p>{% endif %}
 </header>
 
 <section class="panel">
   <dl class="facts">
     <div><dt>Sent as</dt><dd>{{ job.job_name or "(no name)" }}</dd></div>
-    <div><dt>Printed by</dt><dd>{{ job.user or "Unknown" }}</dd></div>
+    <div><dt>Printed by</dt><dd>{{ job.user or "Unknown" }}{% if "user" in d.edited_keys %} <span class="edited">edited</span><br><span class="muted">sent by the printer as {{ d.original_user or "(no name)" }}</span> {{ revert("user") }}{% endif %}</dd></div>
     <div><dt>From</dt><dd>{{ job.client_host or job.client_ip or "Unknown device" }}{% if job.client_host and job.client_ip %} ({{ job.client_ip }}){% endif %}</dd></div>
     <div><dt>When</dt><dd><time datetime="{{ job.printed_at }}">{{ job.printed_at | when }}</time></dd></div>
     <div><dt>Pages</dt><dd>{{ job.pages or "?" }}</dd></div>
     <div><dt>Format</dt><dd>{{ job.source_format }} · {{ "{:,}".format(job.size_bytes) }} bytes</dd></div>
+    {% for name, value in d.fields.items() %}<div><dt>{{ name }}</dt><dd>{{ value or "—" }}</dd></div>{% endfor %}
     {% if job.parse_engine %}<div><dt>Read with</dt><dd>{{ "layout analysis" if job.parse_engine == "docling" else "plain text only" }}{% if job.ocr_used %}, text recognised from the image{% endif %}</dd></div>{% endif %}
   </dl>
+  {% if notes_html %}<div class="notes"><h3>Notes</h3><div class="document">{{ notes_html }}</div></div>{% endif %}
+  {% if "fields" in d.edited_keys or "notes" in d.edited_keys or "tags" in d.edited_keys %}
+  <p class="meta">{% if "tags" in d.edited_keys %}Tags {{ revert("tags") }} {% endif %}{% if "notes" in d.edited_keys %}Notes {{ revert("notes") }} {% endif %}{% if "fields" in d.edited_keys %}Fields {{ revert("fields") }}{% endif %}</p>
+  {% endif %}
   <p class="actions">
+    <a class="button" href="/jobs/{{ job.job_id }}/edit">Edit details</a>
     {% if has_original %}<a class="button" href="/files/jobs/{{ job.job_id }}/original">Download original</a>{% endif %}
     {% if has_pdf %}<a class="button" href="/files/jobs/{{ job.job_id }}/document.pdf">Open PDF</a>{% endif %}
     {% if text_html %}<a class="button" href="/api/v1/jobs/{{ job.job_id }}/markdown">Markdown</a>{% endif %}
@@ -71,7 +82,30 @@
 {% endif %}
 
 <section class="panel" id="text">
-  <h2>Text</h2>
+  <h2>Text{% if "text" in d.edited_keys %} <span class="edited">edited</span>{% endif %}</h2>
+  {% if can_edit_text %}
+  <div class="actions text-actions">
+    <a class="button" href="/jobs/{{ job.job_id }}/text/edit">Edit text</a>
+    {% if "text" in d.edited_keys %}{{ revert("text") }}{% endif %}
+  </div>
+  <form class="rewrite" method="post" action="/jobs/{{ job.job_id }}/drafts">
+    <label for="rewrite-instruction">Rewrite with AI</label>
+    <input type="text" id="rewrite-instruction" name="instruction" placeholder="For example: make the schedule a table" aria-describedby="rewrite-help">
+    {% if job.pages and job.pages > 1 %}
+    <label>From page <input type="number" name="page_from" min="1" max="{{ job.pages }}" inputmode="numeric"></label>
+    <label>to <input type="number" name="page_to" min="1" max="{{ job.pages }}" inputmode="numeric"></label>
+    {% endif %}
+    <button type="submit">Rewrite</button>
+    <p class="help" id="rewrite-help">The model writes a draft; you see it beside the current text and choose to keep it or throw it away.</p>
+  </form>
+  {% endif %}
+  {% if drafts %}
+  <ul class="drafts">
+    {% for draft in drafts %}
+    <li><a href="/jobs/{{ job.job_id }}/drafts/{{ draft.id }}">Rewrite: “{{ draft.instruction }}”</a> <span class="badge badge-soft">{{ {"pending": "waiting", "running": "rewriting", "ready": "ready to keep", "failed": "failed"}.get(draft.status, draft.status) }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   {% if text_html %}<div class="document">{{ text_html }}</div>
   {% elif job.unfinished %}<p class="muted">The text will appear here when the document has been read.</p>
   {% else %}<p class="muted">No text was found in this document.</p>{% endif %}
@@ -85,9 +119,10 @@
     <figure id="asset-{{ figure.asset_id }}">
       <a href="/files/assets/{{ figure.asset_id }}"><img src="/files/assets/{{ figure.asset_id }}?w=640" alt="{{ figure.caption }}" loading="lazy"></a>
       <figcaption>
-        <b>{{ figure.caption or "Picture" }}</b> <span class="muted">page {{ figure.page }} · {{ figure.width }} × {{ figure.height }}</span>
+        <b>{{ figure.caption or "Picture" }}</b>{% if figure.edited %} <span class="edited">edited</span>{% endif %} <span class="muted">page {{ figure.page }} · {{ figure.width }} × {{ figure.height }}</span>
         {% if figure.description %}<p>{{ figure.description }}</p>{% endif %}
         {% if figure.visible_text %}<p class="muted">Text in the picture: {{ figure.visible_text }}</p>{% endif %}
+        <p><a href="/jobs/{{ job.job_id }}/pictures/{{ figure.asset_id }}/edit">Edit description</a>{% if figure.edited %} {{ revert("picture:" ~ figure.asset_id) }}{% endif %}</p>
       </figcaption>
     </figure>
     {% endfor %}
@@ -120,6 +155,8 @@
 
 <section class="panel" id="history">
   <h2>History</h2>
+  {% include "_changes.html" %}
+  <h3>What happened to this print</h3>
   <ol class="timeline">
     {% for event in job.events %}
     <li class="level-{{ event.level }}"><time datetime="{{ event.at }}">{{ event.at | when }}</time> <b>{{ event.stage }}</b> {{ event.message }}</li>

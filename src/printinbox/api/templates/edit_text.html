@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Edit text · {{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
+{% block main %}
+<h1>Edit text</h1>
+<p><a href="/jobs/{{ job.job_id }}">Back to this print</a></p>
+
+<p class="help">Each page starts with a line like &lt;!-- page 2 --&gt;. Change the words under it. Keep the marker lines to edit page by page; remove all of them to replace the whole text with what you write. Pictures appear as ![caption](asset://…) lines; delete a line to take the picture out of the text.</p>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<section class="panel">
+<form method="post" action="/jobs/{{ job.job_id }}/text">
+  <input type="hidden" name="base" value="{{ base }}">
+  <label for="f-text">Text</label>
+  <textarea id="f-text" name="text" rows="30" spellcheck="true" class="text-editor">{{ text }}</textarea>
+  <div class="actions">
+    <button type="submit" class="button">Save</button>
+    <a class="button" href="/jobs/{{ job.job_id }}">Cancel</a>
+  </div>
+</form>
+</section>
+{% endblock %}
