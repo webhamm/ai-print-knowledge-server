@@ -35,6 +35,13 @@ json_escape() {
     printf '%s' "$1" | LC_ALL=C tr -d '\000-\037' | LC_ALL=C sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
+# ippeveprinter hands over a name with a backslash put before each backslash,
+# double quote and opening square bracket. Take those back out, so a Windows
+# sender reads COMPUTER\User and not COMPUTER\\User.
+ipp_name() {
+    printf '%s' "$1" | LC_ALL=C sed 's/\\\([\\"[]\)/\1/g'
+}
+
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 rand=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 id="$stamp-$rand"
@@ -67,8 +74,8 @@ cat > "$tmp/meta.json" <<EOF
   "received_at": "$(json_escape "$received")",
   "ipp_job_id": $job_id,
   "ipp_job_uuid": "$(json_escape "${IPP_JOB_UUID:-}")",
-  "job_name": "$(json_escape "${IPP_JOB_NAME:-}")",
-  "user_name": "$(json_escape "${IPP_JOB_ORIGINATING_USER_NAME:-}")",
+  "job_name": "$(json_escape "$(ipp_name "${IPP_JOB_NAME:-}")")",
+  "user_name": "$(json_escape "$(ipp_name "${IPP_JOB_ORIGINATING_USER_NAME:-}")")",
   "content_type": "$(json_escape "${CONTENT_TYPE:-}")",
   "spool_path": "$(json_escape "$spool")",
   "payload": "payload.$ext",

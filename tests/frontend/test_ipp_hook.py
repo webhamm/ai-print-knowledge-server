@@ -162,19 +162,22 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.mark.ipp
-@pytest.mark.skipif(
+needs_real_printer = pytest.mark.skipif(
     not (shutil.which("ippeveprinter") and shutil.which("ipptool")),
     reason="needs the CUPS ippeveprinter and ipptool programs",
 )
-def test_real_printer_roundtrip(tmp_path):
-    sample = Path("/usr/share/cups/ipptool/onepage-letter.pdf")
-    if not sample.exists():
+SAMPLE = Path("/usr/share/cups/ipptool/onepage-letter.pdf")
+
+
+def print_for_real(data: Path, test_file: str) -> Path:
+    """Start the real printer on a free port, send it the sample document with
+    the given ipptool test, and return the job folder the hook made."""
+    if not SAMPLE.exists():
         pytest.skip("no CUPS sample document on this machine")
     port = _free_port()
     env = dict(
         os.environ,
-        PRINTINBOX_DATA=str(tmp_path),
+        PRINTINBOX_DATA=str(data),
         PRINTINBOX_PORT=str(port),
         PRINTINBOX_MDNS="off",
     )
@@ -187,19 +190,25 @@ def test_real_printer_roundtrip(tmp_path):
                     break
             time.sleep(0.2)
         sent = subprocess.run(
-            ["ipptool", "-t", "-f", str(sample), "-d", "filetype=application/pdf",
-             f"ipp://localhost:{port}/ipp/print", "print-job.test"],
+            ["ipptool", "-t", "-f", str(SAMPLE), "-d", "filetype=application/pdf",
+             f"ipp://localhost:{port}/ipp/print", test_file],
             capture_output=True, text=True,
         )
         assert "[PASS]" in sent.stdout, sent.stdout + sent.stderr
         deadline = time.time() + 5
-        while time.time() < deadline and not job_dirs(tmp_path):
+        while time.time() < deadline and not job_dirs(data):
             time.sleep(0.2)
     finally:
         printer.terminate()
         printer.wait(timeout=10)
+    (job,) = job_dirs(data)
+    return job
 
-    (job,) = job_dirs(tmp_path)
+
+@pytest.mark.ipp
+@needs_real_printer
+def test_real_printer_roundtrip(tmp_path):
+    job = print_for_real(tmp_path, "print-job.test")
     meta = read_meta(job)
     assert meta["content_type"] == "application/pdf"
     assert meta["job_name"] == "Untitled"
@@ -207,3 +216,30 @@ def test_real_printer_roundtrip(tmp_path):
     assert payload.startswith(b"%PDF")  # the CUPS sample is gzipped on disk; the printer stores the PDF
     assert meta["size_bytes"] == len(payload)
     assert (tmp_path / "logs" / "ippeveprinter.log").read_text().count("Print-Job") >= 1
+
+
+@pytest.mark.ipp
+@needs_real_printer
+def test_names_arrive_as_the_sender_wrote_them(tmp_path):
+    # A Windows PC signs its prints "COMPUTER\User". ippeveprinter hands names
+    # to the hook with a backslash put before each backslash, double quote and
+    # opening square bracket; the hook has to take those back out.
+    test_file = tmp_path / "awkward-names.test"
+    test_file.write_text(r"""{
+    NAME "Print with awkward names"
+    OPERATION Print-Job
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR name requesting-user-name "DESKTOP-ABC\\Owner"
+    ATTR name job-name "Report [draft] \"final\" C:\\docs"
+    ATTR mimeMediaType document-format application/pdf
+    FILE $filename
+    STATUS successful-ok
+}
+""")
+    data = tmp_path / "data"
+    meta = read_meta(print_for_real(data, str(test_file)))
+    assert meta["user_name"] == "DESKTOP-ABC\\Owner"
+    assert meta["job_name"] == 'Report [draft] "final" C:\\docs'
