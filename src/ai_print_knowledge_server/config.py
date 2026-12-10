@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Where the printer itself listens (the host's ippeveprinter); shown on the status page.
     ipp_port: int = Field(8631, validation_alias=AliasChoices("APKS_PORT", "PRINTINBOX_PORT"))
     printer_name: str = Field("AI Knowledge", validation_alias=AliasChoices("APKS_NAME", "PRINTINBOX_NAME"))
+    # How changes and exports made through MCP are labelled in the portal.
+    assistant_name: str = Field("the assistant", validation_alias="ASSISTANT_NAME")
 
     vlm_base_url: str = Field("http://192.168.1.71:11434/v1", validation_alias="VLM_BASE_URL")
     vlm_model: str = Field("qwen/qwen3.8-27b", validation_alias="VLM_MODEL")

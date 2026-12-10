@@ -43,7 +43,7 @@ FIELD_VALUE_MAX = 2_000
 NAME_MAX = 500
 DESCRIPTION_MAX = 4_000
 TEXT_MAX = 2_000_000
-BY = ("portal", "hermes")
+BY = ("portal", "assistant", "hermes")
 READY = ("ready", "ready_degraded")
 
 TEXT_CHANGED = "The text changed since this draft was made."
@@ -315,7 +315,7 @@ def _commit(conn: sqlite3.Connection, s: Settings, job_id: str, job_dir: Path, c
     _write_atomic(job_dir / EDITS_FILE, json.dumps(change.new, indent=2, ensure_ascii=False) + "\n")
     _forget_files(job_dir, dropped, entries)
     sync_index(conn, s, job_id)
-    where = "the portal" if by == "portal" else "Hermes"
+    where = "the portal" if by == "portal" else s.assistant_name
     jobs.add_event(conn, job_id, "edit", "info",
                    f"{'undone' if undoes else 'changed'} from {where}: {', '.join(change.labels)}")
 
@@ -607,7 +607,7 @@ def merged_blocks(s: Settings, job_id: str, parsed=None) -> list[tuple[Block, tu
 
 def document_markdown(conn: sqlite3.Connection, s: Settings, job_id: str, first: int = 1,
                       last: int | None = None) -> str | None:
-    """The print's text as people and Hermes see it: edited pages merged in,
+    """The print's text as people and the assistant see it: edited pages merged in,
     picture links in place with their (edited) descriptions. A range takes
     every block, edited or not, that touches it. None before the print is read."""
     from .pipeline import load_parsed
@@ -686,7 +686,7 @@ def _check_base(conn, s, job_id: str, data: dict, base: str | None) -> None:
 
 @contextlib.contextmanager
 def _writing(conn: sqlite3.Connection) -> Iterator[None]:
-    """One edit at a time across the portal, the Hermes server and the worker."""
+    """One edit at a time across the portal, the MCP server and the worker."""
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")

@@ -113,7 +113,7 @@ class ExportRequest:
     include_originals: bool = False
     filename: str | None = None
     request: str | None = None
-    created_by: Literal["hermes", "portal"] = "hermes"
+    created_by: Literal["assistant", "portal", "hermes"] = "assistant"
 
 
 @dataclass
@@ -141,12 +141,12 @@ def create_export(conn: sqlite3.Connection, s: Settings, req: ExportRequest) -> 
         made, ext, made_format = _build(conn, s, Path(tmp), fmt, title, req, sources)
         stem = re.sub(r"\.[A-Za-z0-9]{1,10}$", "", req.filename) if req.filename else title
         return _store(conn, s, made, safe_filename(stem, ext), title, made_format, sources, req.request,
-                      "portal" if req.created_by == "portal" else "hermes")
+                      "portal" if req.created_by == "portal" else req.created_by)
 
 
 def export_print(conn: sqlite3.Connection, s: Settings, job_id: str, format: str,
                  include_assets: Literal["none", "referenced", "all"] = "referenced",
-                 include_originals: bool = False, created_by: Literal["hermes", "portal"] = "hermes") -> ExportResult:
+                 include_originals: bool = False, created_by: Literal["assistant", "portal", "hermes"] = "assistant") -> ExportResult:
     """One whole printed document in another format."""
     fmt = _format(format)
     row = library.job_row(conn, job_id) if layout.is_job_id(job_id or "") else None
@@ -178,7 +178,7 @@ def publish_file(conn: sqlite3.Connection, s: Settings, filename: str, data: byt
         made = Path(tmp) / "file"
         made.write_bytes(data)
         return _store(conn, s, made, safe_filename(stem, ext), " ".join((title or "").split()) or "File", ext,
-                      _known_jobs(conn, source_job_ids), None, "hermes")
+                      _known_jobs(conn, source_job_ids), None, "assistant")
 
 
 def safe_filename(title: str, ext: str) -> str:

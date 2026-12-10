@@ -22,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--user", default="", help="who printed it")
     p_submit.add_argument("--type", dest="content_type", help="content type (default: detected)")
 
-    p_serve = sub.add_parser("serve", help="run the web portal, the REST API and the MCP endpoint for Hermes")
+    p_serve = sub.add_parser("serve", help="run the web portal, the REST API and the MCP endpoint for AI assistants")
     p_serve.add_argument("--host", default="0.0.0.0", help="address to listen on")
     p_serve.add_argument("--port", type=int, default=8630)
     p_serve.add_argument("--mcp-port", type=int, default=8632,

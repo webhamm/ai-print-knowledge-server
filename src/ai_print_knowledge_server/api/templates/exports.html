@@ -4,7 +4,7 @@
 {% if not total %}
 <section class="empty">
   <h1>No exports yet</h1>
-  <p>Files made from what was printed appear here: ask Hermes for a report, a spreadsheet or a summary in the format you need,
+  <p>Files made from what was printed appear here: ask the assistant for a report, a spreadsheet or a summary in the format you need,
      or open a print and use one of its export buttons.</p>
 </section>
 {% else %}
@@ -15,7 +15,7 @@
   <li class="panel">
     <h2><a href="/exports/{{ item.export_id }}">{{ item.title or item.filename }}</a> <span class="badge">{{ item.format }}</span></h2>
     <p class="meta"><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time> · {{ item.size_bytes | filesize }} ·
-       {{ "made on this page" if item.created_by == "portal" else "made by Hermes" }}</p>
+       {{ "made on this page" if item.created_by == "portal" else "made by " ~ assistant_name }}</p>
     {% if item.request %}<p class="asked">{{ item.request }}</p>{% endif %}
     {% if item.sources %}
     <p class="meta">From:

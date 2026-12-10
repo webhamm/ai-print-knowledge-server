@@ -90,7 +90,7 @@ else
     set_portal=""
 fi
 
-# The containers' clock. Left at UTC, Hermes would give every time some hours
+# The containers' clock. Left at UTC, the assistant would give every time some hours
 # off, a day would end in the early evening and the nightly copy of the index
 # would run at the wrong hour, so a settings file without a time zone is given
 # this computer's.

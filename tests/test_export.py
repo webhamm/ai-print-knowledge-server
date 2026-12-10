@@ -429,7 +429,7 @@ def test_publish_file_roundtrip_and_limit(lib, monkeypatch):
     result = export.publish_file(lib.conn, lib.s, "../My Model (v2).STL", data, "A model", source_job_ids=[lib.job_id])
     assert result.filename == "my-model-v2.stl" and result.format == "stl" and lib.read(result) == data
     row = export.get(lib.conn, lib.s, result.export_id)
-    assert row["title"] == "A model" and row["source_job_ids"] == [lib.job_id] and row["created_by"] == "hermes"
+    assert row["title"] == "A model" and row["source_job_ids"] == [lib.job_id] and row["created_by"] == "assistant"
     assert export.publish_file(lib.conn, lib.s, "noextension", b"x", "Bare").filename == "noextension.bin"
     with pytest.raises(export.ExportError, match="empty"):
         export.publish_file(lib.conn, lib.s, "a.txt", b"", "Nothing")

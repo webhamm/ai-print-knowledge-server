@@ -1,4 +1,4 @@
-"""The MCP server: how Hermes searches what was printed and makes files from it.
+"""The MCP server: how an AI assistant searches what was printed and makes files from it.
 
 Thirteen tools over streamable HTTP at `/mcp`. They are thin: searching,
 reading, exporting and editing are done by `library`, `export` and `edits`,
@@ -178,7 +178,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             return asdict(export.create_export(conn, s, export.ExportRequest(
                 format=format, title=title, content=content, sheets=tables or None, data=data,
                 source_job_ids=list(source_job_ids), include_assets=include_assets,
-                include_originals=include_originals, filename=filename, request=request, created_by="hermes")))
+                include_originals=include_originals, filename=filename, request=request, created_by="assistant")))
 
     @server.tool(description="Convert one whole printed document to another format without retyping it, and get "
                              "the file's link.")
@@ -188,7 +188,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             if library.job_row(conn, job_id) is None:
                 raise ToolError(f"No print with id {job_id}")
             return asdict(export.export_print(conn, s, job_id, format, include_assets=include_assets,
-                                              include_originals=include_originals, created_by="hermes"))
+                                              include_originals=include_originals, created_by="assistant"))
 
     @server.tool(description="Put a file you produced by your own means on the Exports page, in any format, and "
                              "get its link; pass its content as text or as content_base64.")
@@ -236,7 +236,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
             changes["pictures"] = {asset_id: None if words is None else words.model_dump(exclude_none=True)
                                    for asset_id, words in picture_descriptions.items()}
         with _db(s) as conn, _refused():
-            return _local(_only(edits.update(conn, s, job_id, by="hermes", base=base, add_tags=add_tags or (),
+            return _local(_only(edits.update(conn, s, job_id, by="assistant", base=base, add_tags=add_tags or (),
                                              remove_tags=remove_tags or (), page_from=page_from, page_to=page_to,
                                              **changes) | {"job_id": job_id}, _DETAIL_KEYS))
 
@@ -256,7 +256,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
                              "change touched the same detail.")
     def undo_change(job_id: str, change: int) -> dict:
         with _db(s) as conn, _refused():
-            return _local(_only(edits.undo(conn, s, job_id, int(change), by="hermes") | {"job_id": job_id},
+            return _local(_only(edits.undo(conn, s, job_id, int(change), by="assistant") | {"job_id": job_id},
                                 _DETAIL_KEYS))
 
     return server
@@ -309,7 +309,7 @@ def _only(record: dict, keys: tuple[str, ...]) -> dict:
 
 
 def _local(result):
-    """The same result with its times on the household's clock. Hermes repeats
+    """The same result with its times on the household's clock. MCP clients repeat
     a time as it is given, so a UTC time would be read out as the local one."""
     if isinstance(result, dict):
         return {key: localtime.to_local(value) if key in _TIME_KEYS else _local(value)

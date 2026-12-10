@@ -78,3 +78,10 @@ def test_new_defaults(monkeypatch):
     for key in ("APKS_NAME", "PRINTINBOX_NAME"):
         monkeypatch.delenv(key, raising=False)
     assert Settings().printer_name == "AI Knowledge"
+
+
+def test_assistant_name(monkeypatch):
+    monkeypatch.delenv("ASSISTANT_NAME", raising=False)
+    assert Settings().assistant_name == "the assistant"
+    monkeypatch.setenv("ASSISTANT_NAME", "Hermes")
+    assert Settings().assistant_name == "Hermes"

@@ -18,6 +18,7 @@ x-environment: &environment
   APKS_DB: /var/lib/ai-print-knowledge-server/index.sqlite
   APKS_PORT: ${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
   APKS_NAME: ${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
+  ASSISTANT_NAME: ${ASSISTANT_NAME:-the assistant}
   PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:8630}
   PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
   PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-}
@@ -61,7 +62,7 @@ services:
     ports:
       # Portal and REST API: the whole local network.
       - "0.0.0.0:8630:8630"
-      # MCP endpoint for Hermes: this machine only.
+      # MCP endpoint for AI assistants: this machine only.
       - "127.0.0.1:8632:8632"
     volumes:
       - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data

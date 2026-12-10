@@ -128,3 +128,33 @@ def test_card_says_how_far_the_pictures_are(fresh, add_job_row):
         said[name] = ("Describing pictures" in card, "Some pictures not described" in card)
     assert said == {"none": (False, False), "pending": (True, False), "done": (False, False),
                     "partial": (False, True), "failed": (False, True)}
+
+
+def test_history_and_exports_show_the_assistant_name(lib):
+    from fastapi.testclient import TestClient
+
+    from ai_print_knowledge_server import db, edits, export
+    from ai_print_knowledge_server.api.app import create_app
+    from ai_print_knowledge_server.config import Settings
+
+    conn = db.connect(lib.s.db_path)
+    try:
+        edits.update(conn, lib.s, lib.job_id, by="assistant", notes="one")
+        edits.update(conn, lib.s, lib.job_id, by="hermes", notes="two")
+        edits.update(conn, lib.s, lib.job_id, by="portal", notes="three")
+        export.create_export(conn, lib.s, export.ExportRequest(
+            format="md", title="Old", content="x", created_by="hermes"))
+    finally:
+        conn.close()
+    try:
+        named = TestClient(create_app(Settings(**{**lib.s.model_dump(), "assistant_name": "Hermes"})))
+        job = named.get(f"/jobs/{lib.job_id}").text
+        assert job.count('change-by">from Hermes') == 2 and "from the portal" in job
+        assert "made by Hermes" in named.get("/exports").text
+        # The name is a Jinja global shared by every app in the process: the last create_app wins.
+        plain = TestClient(create_app(lib.s))
+        default = plain.get(f"/jobs/{lib.job_id}").text
+        assert default.count('change-by">from the assistant') == 2 and "from Hermes" not in default
+        assert "made by the assistant" in plain.get("/exports").text
+    finally:
+        lib.client.patch(f"/api/v1/jobs/{lib.job_id}", json={"notes": None})

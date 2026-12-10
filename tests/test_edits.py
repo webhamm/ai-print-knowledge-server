@@ -70,9 +70,17 @@ def test_an_unknown_print(s, conn):
         edits.update(conn, s, "20261206T120000Z-ffffffff", by="portal", notes="x")
 
 
-def test_by_must_be_portal_or_hermes(s, conn, ready_job):
+def test_by_is_portal_assistant_or_legacy_hermes(s, conn, ready_job):
+    for by in ("portal", "assistant", "hermes"):
+        edits.update(conn, s, ready_job, by=by, notes=by)
     with pytest.raises(ValueError):
-        edits.update(conn, s, ready_job, by="someone", notes="x")
+        edits.update(conn, s, ready_job, by="codex", notes="x")
+
+
+def test_legacy_hermes_change_still_undoes(s, conn, ready_job):
+    edits.update(conn, s, ready_job, by="hermes", tags=["a"])
+    n = edits.history(s, ready_job)[-1]["n"]
+    assert edits.undo(conn, s, ready_job, n, by="assistant")["tags"] == []
 
 
 def test_stale_base_is_refused(s, conn, ready_job):

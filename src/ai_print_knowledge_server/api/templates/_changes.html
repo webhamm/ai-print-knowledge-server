@@ -7,7 +7,7 @@
   <li>
     <span class="change-n">Change {{ c.n }}</span>
     <time datetime="{{ c.at }}">{{ c.at | when }}</time>
-    <span class="change-by">{% if c.by == "portal" %}from the portal{% else %}from Hermes{% endif %}</span>
+    <span class="change-by">{% if c.by == "portal" %}from the portal{% else %}from {{ assistant_name }}{% endif %}</span>
     <span class="change-what">{{ c.what }}</span>
     {% if c.undoes %}<span class="muted">(undoes change {{ c.undoes }})</span>{% endif %}
     {% if c.undone %}

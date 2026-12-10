@@ -10,7 +10,7 @@
   <dl class="facts">
     <div><dt>File</dt><dd>{{ item.filename }}</dd></div>
     <div><dt>Size</dt><dd>{{ item.size_bytes | filesize }}</dd></div>
-    <div><dt>Made</dt><dd><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time>, {{ "on this page" if item.created_by == "portal" else "by Hermes" }}</dd></div>
+    <div><dt>Made</dt><dd><time datetime="{{ item.created_at }}">{{ item.created_at | when }}</time>, {{ "on this page" if item.created_by == "portal" else "by " ~ assistant_name }}</dd></div>
     {% if item.request %}<div><dt>What was asked for</dt><dd>{{ item.request }}</dd></div>{% endif %}
     {% if item.sources %}
     <div><dt>Made from</dt><dd>{% for source in item.sources %}<a href="/jobs/{{ source.job_id }}">{{ source.title }}</a>{{ "" if loop.last else ", " }}{% endfor %}</dd></div>

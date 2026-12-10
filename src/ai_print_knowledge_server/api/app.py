@@ -25,6 +25,7 @@ def create_app(s: Settings, embed_client: EmbedClient | None = None) -> FastAPI:
 
     app = FastAPI(title="AI Print Knowledge Server", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
+    routes_ui.templates.env.globals["assistant_name"] = s.assistant_name
     app.state.embed = embed_client or EmbedClient(s)     # search asks it for the query's vector
 
     @app.middleware("http")

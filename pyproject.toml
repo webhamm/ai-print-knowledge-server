@@ -1,7 +1,7 @@
 [project]
 name = "ai-print-knowledge-server"
 version = "0.1.0"
-description = "IPP virtual printer that files printed documents into a searchable library for Hermes"
+description = "IPP virtual printer that files printed documents into a searchable library for AI assistants"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "pydantic-settings",

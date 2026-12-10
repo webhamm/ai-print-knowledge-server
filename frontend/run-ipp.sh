@@ -62,6 +62,6 @@ export APKS_DATA="$data"
 # No -k: the hook clones the payload; ippeveprinter then removes its own copy.
 exec ippeveprinter --no-web-forms -v \
     -p "$port" -r "$mdns" -f "$formats" \
-    -s 10,10 -M Hermes -m "AI Print Knowledge Server" -l "Home network" \
+    -s 10,10 -M "AI Print Knowledge Server" -m "AI Print Knowledge Server" -l "Home network" \
     -d "$data/spool" -c "$here/ipp-hook.sh" \
     "$name" 2>>"$log"

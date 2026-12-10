@@ -1,4 +1,4 @@
-"""What the portal, the REST API and the Hermes tools all show: the same
+"""What the portal, the REST API and the MCP tools all show: the same
 questions answered once, as plain dictionaries."""
 from __future__ import annotations
 

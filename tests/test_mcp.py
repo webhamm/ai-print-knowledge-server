@@ -305,7 +305,7 @@ def test_create_export_link_works(lib):
     got = lib.download(made)
     assert got.status_code == 200 and got.content[:2] == b"PK" and len(got.content) == made["size_bytes"]
     record = lib.api.get(f"/api/v1/exports/{made['export_id']}").json()
-    assert record["created_by"] == "hermes" and record["request"] == "my order notes as a Word file"
+    assert record["created_by"] == "assistant" and record["request"] == "my order notes as a Word file"
     assert record["source_job_ids"] == [lib.job_id]
 
 
@@ -454,7 +454,7 @@ def test_update_print_tags_and_finds_by_tag(lib, clean):
     listed = lib.ok("list_prints", tags=["jobs"])
     assert [j["job_id"] for j in listed["jobs"]] == [lib.job_id] and listed["jobs"][0]["tags"] == ["jobs"]
     assert lib.ok("list_prints", tags=["nothing"])["total"] == 0
-    assert lib.ok("print_history", job_id=lib.job_id)["changes"][-1]["by"] == "hermes"
+    assert lib.ok("print_history", job_id=lib.job_id)["changes"][-1]["by"] == "assistant"
     assert {"tag": "jobs", "count": 1} in lib.ok("list_tags")["tags"]
     hits = lib.ok("search_prints", query="Acme", tags=["jobs"])["results"]
     assert hits and hits[0]["kind"] == "note"
