@@ -33,7 +33,7 @@ Everything sent to the household's virtual printer is kept in a searchable libra
 | `inbox_status` | see what is still being read, what failed, and whether descriptions and search by meaning work |
 | `update_print` | change a print: `title`, `user`, `tags`, `add_tags` / `remove_tags`, `notes`, `fields`, `text` (with `page_from`/`page_to`), `picture_descriptions`, or `revert` |
 | `list_tags` | see every tag in use and how many prints have it |
-| `print_history` | see the numbered list of changes to a print (when, from the portal or Hermes, what changed) |
+| `print_history` | see the numbered list of changes to a print (when, from the portal or the assistant, what changed) |
 | `undo_change` | undo one change by its number; refused while a later change touched the same detail |
 
 ## Procedure

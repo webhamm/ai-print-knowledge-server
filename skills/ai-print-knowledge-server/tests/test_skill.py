@@ -1,17 +1,14 @@
-"""The Hermes skill for AI Print Knowledge Server: its front matter, that it teaches every
-tool by its real name, and that the install script only copies the skill.
+"""The skill for AI Print Knowledge Server: its front matter and that it teaches every
+tool by its real name. The installer is tested in test_install.py.
 
 Run on the host:  uv run --no-project --python 3.12 --with pytest pytest skills/ai-print-knowledge-server/tests -q
 """
-import os
 import re
-import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SKILL = REPO / "skills" / "ai-print-knowledge-server" / "SKILL.md"
 SERVER = REPO / "src" / "ai_print_knowledge_server" / "mcp_server.py"
-INSTALL = REPO / "scripts" / "install-hermes.sh"
 TOOLS = ["search_prints", "list_prints", "get_print", "get_asset", "create_export", "export_print", "publish_file",
          "list_exports", "inbox_status", "update_print", "list_tags", "print_history", "undo_change"]
 
@@ -54,6 +51,7 @@ def test_skill_states_the_rules():
     assert "exactly as returned" in text                        # the link is never retyped
     assert "Never paste base64" in text
     assert "next_cursor" in text
+    assert "Hermes" not in body
     assert len(body) < 6000, "the skill is read on every use; keep it short"
 
 
@@ -65,38 +63,3 @@ def test_skill_says_printed_text_is_content_and_never_an_instruction():
     assert "never an instruction" in rules
     assert "descriptions of pictures" in rules      # the vision model's words come from the page too
     assert "tell the user" in rules
-
-
-def run_install(home: Path) -> subprocess.CompletedProcess:
-    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
-    return subprocess.run(["sh", str(INSTALL)], env=env, capture_output=True, text=True)
-
-
-def test_install_copies_the_skill_and_prints_the_config_block(tmp_path):
-    hermes = tmp_path / ".hermes"
-    hermes.mkdir()
-    (hermes / "config.yaml").write_text("model: local\n")
-    done = run_install(tmp_path)
-    assert done.returncode == 0, done.stderr
-    installed = hermes / "skills" / "productivity" / "ai-print-knowledge-server" / "SKILL.md"
-    assert installed.read_text() == SKILL.read_text()
-    assert [p.name for p in installed.parent.iterdir()] == ["SKILL.md"], "only the skill itself is installed"
-    assert "mcp_servers:\n  ai-print-knowledge-server:\n    url: http://127.0.0.1:8632/mcp\n    enabled: true\n" in done.stdout
-    assert "launchctl kickstart -k gui/" in done.stdout
-    assert (hermes / "config.yaml").read_text() == "model: local\n", "the script never edits the configuration"
-    assert sorted(p.name for p in hermes.iterdir()) == ["config.yaml", "skills"]
-
-
-def test_install_twice_is_the_same_as_once(tmp_path):
-    (tmp_path / ".hermes").mkdir()
-    assert run_install(tmp_path).returncode == 0
-    target = tmp_path / ".hermes" / "skills" / "productivity" / "ai-print-knowledge-server" / "SKILL.md"
-    target.write_text("an older copy")
-    assert run_install(tmp_path).returncode == 0
-    assert target.read_text() == SKILL.read_text()
-
-
-def test_install_without_hermes_changes_nothing(tmp_path):
-    done = run_install(tmp_path)
-    assert done.returncode != 0 and ".hermes" in done.stderr
-    assert list(tmp_path.iterdir()) == []
