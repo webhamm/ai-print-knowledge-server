@@ -7,7 +7,9 @@ each page. The text, tables and pictures are indexed for search by meaning.
 Assistants such as Hermes, Claude Code, Codex, OpenClaw and Claude Desktop
 search and read your prints over MCP. You browse and edit them in a web portal.
 
-Formerly Print Inbox; settings named `PRINTINBOX_*` still work.
+Formerly Print Inbox; settings named `PRINTINBOX_*` still work. An existing
+Print Inbox install does not upgrade by itself: see
+[Upgrading from Print Inbox](#upgrading-from-print-inbox).
 
 ## Requirements
 
@@ -53,8 +55,73 @@ Formerly Print Inbox; settings named `PRINTINBOX_*` still work.
    It prints `READY` and the portal link when everything works. Use
    `scripts/smoke.sh --upload` to skip the printer and hand the page to the API.
 
+On macOS, once the installer has run, the settings that count are in
+`~/.ai-print-knowledge-server/.env`, not in the repository's `.env`. After
+editing that file, run `frontend/install-macos.sh` again to apply it. Do not
+run `podman compose up -d` in the repository folder to apply a change: it
+reads the repository's `.env`.
+
 Then add "AI Knowledge" as a network printer on any device. It is also
 reachable by address: `ipp://<this computer>:8631/ipp/print`.
+
+## Upgrading from Print Inbox
+
+On macOS. The install folder, launch agents, volumes and printer name all
+changed, so the installer will not run while the old launch agents exist. This
+keeps your documents and index. It deletes nothing: the old folders and
+volumes stay until you remove them yourself.
+
+1. Build the new image: `podman build -t localhost/ai-print-knowledge-server:local -f Containerfile .`
+2. Stop the old install and move its launch agents aside:
+
+   ```
+   launchctl bootout gui/$(id -u)/local.print-inbox-ipp
+   launchctl bootout gui/$(id -u)/local.print-inbox-stack
+   podman compose -f ~/.print-inbox/compose.yaml down
+   mkdir -p ~/.print-inbox/launch-agents-off
+   mv ~/Library/LaunchAgents/local.print-inbox-*.plist ~/.print-inbox/launch-agents-off/
+   ```
+
+3. Copy the settings, with the names changed:
+
+   ```
+   mkdir -p ~/.ai-print-knowledge-server
+   sed 's/^PRINTINBOX_/APKS_/' ~/.print-inbox/.env > ~/.ai-print-knowledge-server/.env
+   ```
+
+   Keep your documents where they are. The copied `.env` already points
+   `APKS_DATA` at the old folder (usually `~/PrintInbox`), and the index
+   refers to the files in it, so there is nothing to move. If it has no
+   `APKS_DATA` line, add one with that folder. Leaving it out would start an
+   empty library in `~/AIPrintKnowledge`. If the old `.env` named the printer
+   "Hermes Print Inbox", delete that line to get "AI Knowledge".
+4. Copy the index. Do this only while the old stack is stopped (step 2), or
+   the copy can miss recent writes.
+
+   ```
+   if podman volume exists ai-print-knowledge-server-db; then
+     echo "ai-print-knowledge-server-db already exists: stop here"
+   else
+     podman volume create ai-print-knowledge-server-db
+     podman run --rm -v printinbox-db:/from:ro -v ai-print-knowledge-server-db:/to localhost/ai-print-knowledge-server:local cp -a /from/. /to/
+     podman volume exists ai-print-knowledge-server-models || podman volume create ai-print-knowledge-server-models
+     podman run --rm -v printinbox-models:/from:ro -v ai-print-knowledge-server-models:/to localhost/ai-print-knowledge-server:local cp -a /from/. /to/
+   fi
+   ```
+
+   If the first line says the volume already exists, stop and look at what is
+   in it before you go on. Copying into it would mix two indexes.
+5. Run the installer: `frontend/install-macos.sh`. It keeps the `.env` you
+   copied.
+6. Add the printer again on each device. Its name changed to "AI Knowledge",
+   so the old printer entry no longer works.
+7. If you use Hermes, run `scripts/install-skill.sh hermes`, replace the old
+   `printinbox:` entry under `mcp_servers:` with the block it prints, and move
+   `~/.hermes/skills/productivity/print-inbox` out of the skills folder so
+   Hermes does not load two skills.
+
+To go back, move the launch agents from `~/.print-inbox/launch-agents-off/`
+into `~/Library/LaunchAgents/` and load them with `launchctl bootstrap`.
 
 ## Ports
 

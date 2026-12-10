@@ -183,7 +183,13 @@ Know this before you do it:
 ## Labels
 
 Changes an assistant makes show in history and exports as "from the
-assistant". To use a name instead, set `ASSISTANT_NAME` in `.env`, for example
-`ASSISTANT_NAME=Claude`. Then run `podman compose up -d` to apply it. On
-macOS, run `frontend/install-macos.sh` again too, because it keeps its own copy
-of `.env`.
+assistant". To use a name instead, set `ASSISTANT_NAME`, for example
+`ASSISTANT_NAME=Claude`.
+
+- macOS: the installer keeps its own `.env`, and the running containers use
+  that one. Edit `~/.ai-print-knowledge-server/.env` (or the folder you set
+  with `APKS_INSTALL_DIR`), then run `frontend/install-macos.sh` again. It
+  reloads both login services, and the stack service starts the containers with
+  that file. Do not run `podman compose up -d` in the repository folder: it
+  reads the repository's `.env`, which does not know your documents folder.
+- Linux: edit `.env` beside `compose.yaml`, then run `podman compose up -d`.

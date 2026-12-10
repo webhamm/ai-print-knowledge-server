@@ -8,7 +8,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-image=ai-print-knowledge-server:local
+# Its own tag, so a test build never replaces the image the running stack uses.
+# The model cache volume is shared: it only holds downloaded models.
+image=ai-print-knowledge-server:test
 if [ "${1:-}" = "--build" ]; then
     shift
     podman build -q -t "$image" -f Containerfile . >/dev/null

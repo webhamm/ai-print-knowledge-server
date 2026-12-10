@@ -10,6 +10,7 @@ permissions:
 jobs:
   skill:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -17,10 +18,11 @@ jobs:
 
   suite:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Build the project image
-        run: docker build -t ai-print-knowledge-server:local -f Containerfile .
+        run: docker build -t ai-print-knowledge-server:test-f Containerfile .
       - name: Run the container suite
         run: >-
           docker run --rm
@@ -28,5 +30,5 @@ jobs:
           -v ai-print-knowledge-server-models:/models
           -e APKS_DATA=/tmp/ai-print-knowledge-server-data
           -e APKS_DB=/tmp/ai-print-knowledge-server-db/index.sqlite
-          -w /app ai-print-knowledge-server:local
+          -w /app ai-print-knowledge-server:test
           python -m pytest -q -p no:cacheprovider --ignore=tests/frontend

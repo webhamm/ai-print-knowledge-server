@@ -9,10 +9,10 @@
 # Environment: the same optional names as install-macos.sh.
 set -eu
 
-install_dir=${APKS_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}
-agents_dir=${APKS_AGENTS_DIR:-$HOME/Library/LaunchAgents}
-launchctl=${APKS_LAUNCHCTL:-launchctl}
-podman=${APKS_PODMAN:-podman}
+install_dir=${APKS_INSTALL_DIR:-${PRINTINBOX_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}}
+agents_dir=${APKS_AGENTS_DIR:-${PRINTINBOX_AGENTS_DIR:-$HOME/Library/LaunchAgents}}
+launchctl=${APKS_LAUNCHCTL:-${PRINTINBOX_LAUNCHCTL:-launchctl}}
+podman=${APKS_PODMAN:-${PRINTINBOX_PODMAN:-podman}}
 domain="gui/$(id -u)"
 labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
 

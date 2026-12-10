@@ -21,8 +21,9 @@ if [ -f "$here/.env" ]; then
     cr=$(printf '\r')
     while IFS= read -r line || [ -n "$line" ]; do
         key=${line%%=*}
+        old=""
         case "$key" in
-            PRINTINBOX_*) key=APKS_${key#PRINTINBOX_} ;;
+            PRINTINBOX_*) key=APKS_${key#PRINTINBOX_}; old=1 ;;
         esac
         case "$key" in
             APKS_DATA|APKS_PORT|APKS_FORMATS|APKS_MDNS|APKS_NAME) ;;
@@ -34,8 +35,17 @@ if [ -f "$here/.env" ]; then
             \"*\") value=${value#\"}; value=${value%\"} ;;
             \'*\') value=${value#\'}; value=${value%\'} ;;
         esac
-        eval "already=\${$key+set}"
-        [ -n "$already" ] || export "$key=$value"
+        # The new APKS_ line wins over a PRINTINBOX_ line, whichever comes
+        # first. file_old_/file_new_ remember which kind of line set a value.
+        eval "already=\${$key+set}; was_old=\${file_old_$key:-}; was_new=\${file_new_$key:-}"
+        if [ -n "$old" ]; then
+            [ -z "$already" ] || continue
+            export "$key=$value"
+            eval "file_old_$key=1"
+        elif [ -z "$already" ] || { [ -n "$was_old" ] && [ -z "$was_new" ]; }; then
+            export "$key=$value"
+            eval "file_new_$key=1"
+        fi
     done < "$here/.env"
 fi
 

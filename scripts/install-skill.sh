@@ -48,6 +48,11 @@ if [ ! -f "$skill" ]; then
     exit 1
 fi
 
+if [ "$1" = claude-desktop ] && ! command -v zip >/dev/null 2>&1; then
+    echo "claude-desktop needs the zip program, and it is not installed. Nothing was changed." >&2
+    exit 1
+fi
+
 if [ "$1" = claude-desktop ]; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT

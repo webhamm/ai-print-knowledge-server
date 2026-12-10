@@ -1,5 +1,8 @@
 """scripts/install-skill.sh: copies the skill for one harness, prints the config to add, edits nothing."""
+import os
+import subprocess
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -94,3 +97,17 @@ def test_help_prints_the_header(tmp_path):
     done = run_install(tmp_path, "-h")
     assert done.returncode == 0
     assert "APKS_MCP_URL" in done.stdout and "claude-desktop" in done.stdout
+
+
+def test_claude_desktop_without_zip_says_so_and_creates_nothing(tmp_path):
+    home, out, tools = tmp_path / "home", tmp_path / "out", tmp_path / "tools"
+    for d in (home, out, tools):
+        d.mkdir()
+    for name in ("sh", "cp", "mkdir", "mktemp", "rm", "mv", "dirname", "cat", "sed"):
+        real = next(p for d in os.environ["PATH"].split(":") if (p := Path(d) / name).exists())
+        (tools / name).symlink_to(real)
+    done = subprocess.run(["sh", str(INSTALL), "claude-desktop"], cwd=out, capture_output=True,
+                          text=True, env={"HOME": str(home), "PATH": str(tools)})
+    assert done.returncode == 1
+    assert "zip" in done.stderr
+    assert list(out.iterdir()) == []

@@ -42,6 +42,18 @@ for arg in "$@"; do
     esac
 done
 
+# An earlier Print Inbox install runs its own printer and containers on the
+# same ports, and keeps its documents, index and settings in other places.
+# Installing next to it would start a second, empty copy, so stop here, in
+# every mode, before anything is read or written.
+for old in "$agents_dir"/local.print-inbox-*.plist; do
+    [ -e "$old" ] || continue
+    cat >&2 <<EOF
+install-macos: an earlier Print Inbox install is still set up here ($old). Installing now would start a second, empty copy next to it, and the two would fight over the same ports. Nothing was changed. Follow "Upgrading from Print Inbox" in the README ($project/README.md) to move it over first, then run this again.
+EOF
+    exit 1
+done
+
 # Last uncommented KEY=value in a settings file, surrounding quotes removed.
 # Tries the new key first, then the old PRINTINBOX_-prefixed name, so settings
 # files written by an earlier install are still read.

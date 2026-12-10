@@ -301,3 +301,58 @@ def test_settings_file_cannot_run_commands(tmp_path):
     args = _run_copy(tmp_path, f"APKS_NAME=$(touch {marker})\nAPKS_DATA={tmp_path}/d\n")
     assert not marker.exists()
     assert args[-1] == f"$(touch {marker})"
+
+
+def test_run_ipp_new_key_wins_when_the_old_key_comes_first(tmp_path):
+    args = _run_copy(tmp_path, f"PRINTINBOX_NAME=Old Name\nAPKS_NAME=New Name\nAPKS_DATA={tmp_path}/d\n")
+    assert args[-1] == "New Name"
+
+
+def test_run_ipp_new_key_wins_when_the_old_key_comes_last(tmp_path):
+    args = _run_copy(tmp_path, f"APKS_NAME=New Name\nPRINTINBOX_NAME=Old Name\nAPKS_DATA={tmp_path}/d\n")
+    assert args[-1] == "New Name"
+
+
+def test_run_ipp_environment_beats_an_old_key_in_the_file(tmp_path):
+    args = _run_copy(tmp_path, f"PRINTINBOX_NAME=Old Name\nAPKS_DATA={tmp_path}/d\n", APKS_NAME="Env Name")
+    assert args[-1] == "Env Name"
+
+
+def _old_plist(box, name):
+    box.agents.mkdir(exist_ok=True)
+    (box.agents / name).write_text("<plist/>")
+
+
+@pytest.mark.parametrize("args", [(), ("--yes",), ("--dry-run",)])
+@pytest.mark.parametrize("name", ["local.print-inbox-ipp.plist", "local.print-inbox-stack.plist"])
+def test_an_old_print_inbox_agent_stops_the_installer(box, args, name):
+    _old_plist(box, name)
+    result = box(INSTALL, *args, answer="y\n")
+    assert result.returncode == 1
+    assert "Upgrading from Print Inbox" in result.stderr and "README" in result.stderr
+    assert not box.install.exists() and not box.data.exists() and box.calls() == []
+    assert [p.name for p in box.agents.iterdir()] == [name], "nothing was written or removed"
+
+
+def test_other_files_in_the_agents_folder_do_not_stop_the_installer(box):
+    _old_plist(box, "local.something-else.plist")
+    assert box(INSTALL, "--yes").returncode == 0
+
+
+def test_uninstall_reads_the_old_environment_names(box):
+    assert box(INSTALL, "--yes").returncode == 0
+    for key in ("APKS_INSTALL_DIR", "APKS_AGENTS_DIR", "APKS_LAUNCHCTL", "APKS_PODMAN"):
+        box.env["PRINTINBOX_" + key[5:]] = box.env.pop(key)
+    result = box(UNINSTALL, "--yes")
+    assert result.returncode == 0, result.stderr
+    for label in LABELS:
+        assert not (box.agents / f"{label}.plist").exists()
+    assert f"compose -f {box.install}/compose.yaml down" in box.podman_calls()
+
+
+def test_uninstall_finds_the_data_folder_in_an_old_settings_file(box, tmp_path):
+    box.install.mkdir()
+    (box.install / ".env").write_text(f"PRINTINBOX_DATA={tmp_path}/olddata\n")
+    del box.env["APKS_DATA"]
+    result = box(UNINSTALL, "--dry-run")
+    assert result.returncode == 0 and f"{tmp_path}/olddata" in result.stdout
