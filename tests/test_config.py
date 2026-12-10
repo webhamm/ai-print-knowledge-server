@@ -68,13 +68,13 @@ def test_public_url_allowed_with_flag():
 
 def test_old_setting_names_still_work(monkeypatch):
     monkeypatch.delenv("APKS_DATA", raising=False)
-    monkeypatch.setenv("APKS_DATA", "/old")
+    monkeypatch.setenv("PRINTINBOX_DATA", "/old")
     assert Settings().data_dir == Path("/old")
     monkeypatch.setenv("APKS_DATA", "/new")
     assert Settings().data_dir == Path("/new")
 
 
 def test_new_defaults(monkeypatch):
-    for key in ("APKS_NAME", "APKS_NAME"):
+    for key in ("APKS_NAME", "PRINTINBOX_NAME"):
         monkeypatch.delenv(key, raising=False)
     assert Settings().printer_name == "AI Knowledge"

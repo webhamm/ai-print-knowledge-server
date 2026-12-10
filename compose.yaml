@@ -16,8 +16,8 @@ name: ai-print-knowledge-server
 # lines, so naming it here would mount /data from the VM instead of the folder.
 x-environment: &environment
   APKS_DB: /var/lib/ai-print-knowledge-server/index.sqlite
-  APKS_PORT: ${APKS_PORT:-8631}
-  APKS_NAME: ${APKS_NAME:-AI Knowledge}
+  APKS_PORT: ${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
+  APKS_NAME: ${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
   PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:8630}
   PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
   PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-}
@@ -44,7 +44,7 @@ services:
     restart: unless-stopped
     environment: *environment
     volumes:
-      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
+      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
       - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
       - ai-print-knowledge-server-models:/models
     mem_limit: 6g
@@ -64,7 +64,7 @@ services:
       # MCP endpoint for Hermes: this machine only.
       - "127.0.0.1:8632:8632"
     volumes:
-      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
+      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
       - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
     mem_limit: 1g
     healthcheck:
@@ -86,10 +86,10 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      APKS_PORT: ${APKS_PORT:-8631}
-      APKS_NAME: ${APKS_NAME:-AI Knowledge}
+      APKS_PORT: ${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
+      APKS_NAME: ${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
     volumes:
-      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
+      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
       - /run/avahi-daemon/socket:/run/avahi-daemon/socket
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
 

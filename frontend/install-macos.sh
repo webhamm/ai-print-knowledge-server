@@ -23,10 +23,10 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 project=$(dirname "$here")
-install_dir=${APKS_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}
-agents_dir=${APKS_AGENTS_DIR:-$HOME/Library/LaunchAgents}
-launchctl=${APKS_LAUNCHCTL:-launchctl}
-podman=${APKS_PODMAN:-podman}
+install_dir=${APKS_INSTALL_DIR:-${PRINTINBOX_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}}
+agents_dir=${APKS_AGENTS_DIR:-${PRINTINBOX_AGENTS_DIR:-$HOME/Library/LaunchAgents}}
+launchctl=${APKS_LAUNCHCTL:-${PRINTINBOX_LAUNCHCTL:-launchctl}}
+podman=${APKS_PODMAN:-${PRINTINBOX_PODMAN:-podman}}
 domain="gui/$(id -u)"
 labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
 image=localhost/ai-print-knowledge-server:local
@@ -52,12 +52,12 @@ setting() {
         printf '%s\n' "$value"
         return 0
     fi
-    old_key=${1/APKS_/PRINTINBOX_}
+    old_key=PRINTINBOX_${1#APKS_}
     [ "$old_key" = "$1" ] && return 0
     sed -n "s/^$old_key=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
 }
 
-data=${APKS_DATA:-}
+data=${APKS_DATA:-${PRINTINBOX_DATA:-}}
 [ -n "$data" ] || data=$(setting APKS_DATA "$install_dir/.env")
 [ -n "$data" ] || data=$(setting APKS_DATA "$project/.env")
 [ -n "$data" ] || data="$HOME/AIPrintKnowledge"
@@ -65,10 +65,10 @@ case "$data" in
     "~/"*) data="$HOME/${data#??}" ;;
 esac
 
-name=${APKS_NAME:-}
+name=${APKS_NAME:-${PRINTINBOX_NAME:-}}
 [ -n "$name" ] || name=$(setting APKS_NAME "$install_dir/.env")
 [ -n "$name" ] || name="AI Knowledge"
-port=${APKS_PORT:-}
+port=${APKS_PORT:-${PRINTINBOX_PORT:-}}
 [ -n "$port" ] || port=$(setting APKS_PORT "$install_dir/.env")
 [ -n "$port" ] || port=8631
 
@@ -79,7 +79,7 @@ portal=$(setting PORTAL_BASE_URL "$install_dir/.env")
 [ -n "$portal" ] || [ -f "$install_dir/.env" ] || portal=$(setting PORTAL_BASE_URL "$project/.env")
 portal_note="kept from the settings file"
 if [ -z "$portal" ]; then
-    local_name=${APKS_LOCAL_NAME:-}
+    local_name=${APKS_LOCAL_NAME:-${PRINTINBOX_LOCAL_NAME:-}}
     [ -n "$local_name" ] || local_name=$(scutil --get LocalHostName 2>/dev/null || true)
     case "$local_name" in
         ''|*[!A-Za-z0-9-]*) portal_note="not set: this computer's network name could not be read" ;;
@@ -98,7 +98,7 @@ zone=$(setting TZ "$install_dir/.env")
 [ -n "$zone" ] || [ -f "$install_dir/.env" ] || zone=$(setting TZ "$project/.env")
 zone_note="kept from the settings file"
 if [ -z "$zone" ]; then
-    zone=${APKS_TZ:-}
+    zone=${APKS_TZ:-${PRINTINBOX_TZ:-}}
     [ -n "$zone" ] || zone=$(readlink /etc/localtime 2>/dev/null | sed -n 's|^.*/zoneinfo/||p')
     case "$zone" in
         ''|*[!A-Za-z0-9_+/-]*|/*|*..*) zone=""; zone_note="not set: this computer's time zone could not be read" ;;

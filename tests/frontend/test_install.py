@@ -71,6 +71,21 @@ def test_installer_reads_an_old_settings_file(box):
     assert str(old_data) in plan.stdout
 
 
+def test_installer_reads_an_old_name_from_the_shell(box):
+    del box.env["APKS_DATA"]
+    box.env["PRINTINBOX_DATA"] = str(box.install.parent / "shelldata")
+    plan = box(INSTALL, "--dry-run")
+    assert plan.returncode == 0, plan.stderr
+    assert str(box.install.parent / "shelldata") in plan.stdout
+
+
+def test_the_new_name_wins_over_the_old_one_in_the_shell(box):
+    box.env["PRINTINBOX_DATA"] = str(box.install.parent / "shelldata")
+    plan = box(INSTALL, "--dry-run")
+    assert plan.returncode == 0, plan.stderr
+    assert str(box.data) in plan.stdout and "shelldata" not in plan.stdout
+
+
 def test_answering_no_changes_nothing(box):
     result = box(INSTALL, answer="n\n")
     assert result.returncode == 1
