@@ -1,0 +1,32 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-project --python 3.12 --with pytest pytest skills -q
+
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the project image
+        run: docker build -t ai-print-knowledge-server:local -f Containerfile .
+      - name: Run the container suite
+        run: >-
+          docker run --rm
+          -v "$PWD":/app
+          -v ai-print-knowledge-server-models:/models
+          -e APKS_DATA=/tmp/ai-print-knowledge-server-data
+          -e APKS_DB=/tmp/ai-print-knowledge-server-db/index.sqlite
+          -w /app ai-print-knowledge-server:local
+          python -m pytest -q -p no:cacheprovider --ignore=tests/frontend
