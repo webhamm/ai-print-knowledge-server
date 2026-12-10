@@ -6,7 +6,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-skill="$here/../../skills/print-inbox/SKILL.md"
+skill="$here/../skills/print-inbox/SKILL.md"
 hermes="$HOME/.hermes"
 
 if [ ! -d "$hermes" ]; then

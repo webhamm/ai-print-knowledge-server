@@ -10,8 +10,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SKILL = REPO / "skills" / "print-inbox" / "SKILL.md"
-SERVER = REPO / "print-inbox" / "src" / "printinbox" / "mcp_server.py"
-INSTALL = REPO / "print-inbox" / "scripts" / "install-hermes.sh"
+SERVER = REPO / "src" / "printinbox" / "mcp_server.py"
+INSTALL = REPO / "scripts" / "install-hermes.sh"
 TOOLS = ["search_prints", "list_prints", "get_print", "get_asset", "create_export", "export_print", "publish_file",
          "list_exports", "inbox_status", "update_print", "list_tags", "print_history", "undo_change"]
 
