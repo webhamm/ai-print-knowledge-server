@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the project image
-        run: docker build -t ai-print-knowledge-server:test-f Containerfile .
+        run: docker build -t ai-print-knowledge-server:test -f Containerfile .
       - name: Run the container suite
         run: >-
           docker run --rm

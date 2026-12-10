@@ -14,6 +14,8 @@ def test_test_sh_uses_its_own_image_tag():
 def test_the_workflow_uses_the_same_tag_as_test_sh():
     text = (ROOT / ".github" / "workflows" / "test.yml").read_text()
     assert TEST in text and LIVE not in text
+    assert f"-t {TEST} -f Containerfile" in text
+    assert f"-w /app {TEST}\n" in text
 
 
 def test_every_workflow_job_has_a_timeout():
