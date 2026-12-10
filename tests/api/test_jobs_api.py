@@ -1,7 +1,7 @@
 """REST endpoints under /api/v1."""
 import json
 
-from printinbox import layout
+from ai_print_knowledge_server import layout
 
 P = "20261205T110000Z-000000aa"
 
@@ -18,7 +18,7 @@ def test_jobs_api_shape(lib):
     assert set(job) >= {"job_id", "job_name", "title", "user", "client_host", "printed_at", "pages",
                         "status", "caption_status", "portal_url"}
     assert job["job_id"] == lib.job_id and job["job_name"] == "Microsoft Word - orders.docx"
-    assert job["title"] == "Print Inbox Check" and job["user"] == "sam"
+    assert job["title"] == "Apks Server Check" and job["user"] == "sam"
     assert job["pages"] == 1 and job["status"] == "ready"
     assert job["portal_url"] == f"http://printhost.local:8630/jobs/{lib.job_id}"
 

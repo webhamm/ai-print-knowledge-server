@@ -32,7 +32,7 @@ def make_spool(data: Path, name: str = "1-untitled.pdf", content: bytes = PDF_BY
 def run_hook(data: Path, spool_file: Path, **env: str) -> subprocess.CompletedProcess:
     full = {
         "PATH": os.environ["PATH"],
-        "PRINTINBOX_DATA": str(data),
+        "APKS_DATA": str(data),
         "CONTENT_TYPE": "application/pdf",
         "IPP_JOB_ID": "1",
         "IPP_JOB_UUID": "urn:uuid:0a58c822-ed34-318b-4d51-1adce21c090e",
@@ -150,7 +150,7 @@ def test_data_dir_falls_back_to_spool_parent(tmp_path):
     """ippeveprinter may not pass our variable through; the spool path is enough."""
     spool_file = make_spool(tmp_path)
 
-    result = run_hook(tmp_path, spool_file, PRINTINBOX_DATA="")
+    result = run_hook(tmp_path, spool_file, APKS_DATA="")
 
     assert result.returncode == 0, result.stderr
     assert len(job_dirs(tmp_path)) == 1
@@ -177,9 +177,9 @@ def print_for_real(data: Path, test_file: str) -> Path:
     port = _free_port()
     env = dict(
         os.environ,
-        PRINTINBOX_DATA=str(data),
-        PRINTINBOX_PORT=str(port),
-        PRINTINBOX_MDNS="off",
+        APKS_DATA=str(data),
+        APKS_PORT=str(port),
+        APKS_MDNS="off",
     )
     printer = subprocess.Popen(["/bin/sh", str(RUN)], env=env)
     try:

@@ -14,7 +14,7 @@ from .. import db
 from ..config import Settings
 
 _basic = HTTPBasic(auto_error=False)
-_CHALLENGE = {"WWW-Authenticate": 'Basic realm="Print Inbox"'}
+_CHALLENGE = {"WWW-Authenticate": 'Basic realm="AI Print Knowledge Server"'}
 
 
 def get_settings(request: Request) -> Settings:
@@ -77,7 +77,7 @@ def require_view(request: Request, credentials: HTTPBasicCredentials | None = De
         or (s.portal_admin_password and _same(credentials.password, s.portal_admin_password))
     ):
         return
-    raise HTTPException(401, "A password is needed to view Print Inbox.", headers=_CHALLENGE)
+    raise HTTPException(401, "A password is needed to view AI Print Knowledge Server.", headers=_CHALLENGE)
 
 
 def require_same_site(request: Request) -> None:

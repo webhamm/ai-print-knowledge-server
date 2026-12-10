@@ -1,8 +1,8 @@
 """Editing a print's text: page by page, stored in edited.md, searched and shown merged."""
 import pytest
 
-from printinbox import edits, layout
-from printinbox.mdblocks import join_marked, split_marked
+from ai_print_knowledge_server import edits, layout
+from ai_print_knowledge_server.mdblocks import join_marked, split_marked
 
 
 def _page_count(conn, job_id) -> int:

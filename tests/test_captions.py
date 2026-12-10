@@ -11,10 +11,10 @@ import pytest
 from PIL import Image, ImageDraw
 
 import pdfs
-from printinbox import assets, captions, db, index, inbox, jobs, layout, pipeline, vlm, worker
-from printinbox.clientmap import ClientMap
-from printinbox.config import Settings
-from printinbox.parse import PageInfo, ParsedDoc
+from ai_print_knowledge_server import assets, captions, db, index, inbox, jobs, layout, pipeline, vlm, worker
+from ai_print_knowledge_server.clientmap import ClientMap
+from ai_print_knowledge_server.config import Settings
+from ai_print_knowledge_server.parse import PageInfo, ParsedDoc
 
 T0 = datetime(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
 GOOD = {"caption": "Bar chart of rainfall by month", "description": "Four blue bars. March is the tallest.",
@@ -203,7 +203,7 @@ def test_caption_success_updates_everything(library):
     assert f"![Bar chart of rainfall by month](asset://{lib.job_id}-f0001)\n> Four blue bars. March is the tallest." in lib.text()
 
     hit = index.search(lib.conn, lib.s, "tallest bars").hits[0]
-    assert hit.kind == "image" and hit.page == 1 and hit.heading == "Print Inbox Check"
+    assert hit.kind == "image" and hit.page == 1 and hit.heading == "Apks Server Check"
     assert hit.assets[0]["asset_id"] == f"{lib.job_id}-f0001" and hit.assets[0]["caption"] == GOOD["caption"]
     chunk = lib.conn.execute("SELECT * FROM chunks WHERE kind = 'image'").fetchone()
     assert chunk["content"] == f"{GOOD['caption']}\n{GOOD['description']}\n{GOOD['visible_text']}"
@@ -216,7 +216,7 @@ def test_caption_success_updates_everything(library):
 
     (asked,) = vision.chats()
     words = " ".join(p["text"] for p in asked["messages"][-1]["content"] if p["type"] == "text")
-    assert "Print Inbox Check" in words and "page 1" in words and "7391" in words
+    assert "Apks Server Check" in words and "page 1" in words and "7391" in words
     assert captions.run_once(lib.conn, lib.s, vision.client, now=at(T0)) == 0 and len(vision.chats()) == 1
 
 
@@ -433,7 +433,7 @@ def test_worker_keeps_going_when_vision_is_down(library, tmp_path):
 # --- limits and second runs ---------------------------------------------------
 
 def test_reprocessing_keeps_what_was_said(library):
-    from printinbox import library as portal
+    from ai_print_knowledge_server import library as portal
 
     lib = library()
     vision = Vision(lib.s)

@@ -4,10 +4,10 @@ The two fixture logs were recorded from /usr/bin/ippeveprinter -v on the
 development Mac (paths, host name and LAN address replaced)."""
 from pathlib import Path
 
-from printinbox.clientmap import ClientMap, parse_log, split_client
+from ai_print_knowledge_server.clientmap import ClientMap, parse_log, split_client
 
 LOGS = Path(__file__).parent / "fixtures" / "logs"
-SPOOL = "/Users/owner/PrintInbox/spool/"
+SPOOL = "/Users/owner/AIPrintKnowledge/spool/"
 
 
 def op(client, name="Print-Job"):

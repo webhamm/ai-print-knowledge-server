@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from printinbox import inbox, jobs, layout
-from printinbox.clientmap import ClientMap
+from ai_print_knowledge_server import inbox, jobs, layout
+from ai_print_knowledge_server.clientmap import ClientMap
 
 A = "20261205T153326Z-9f2c41aa"
 B = "20261205T153400Z-00000002"
@@ -77,7 +77,7 @@ def test_intake_marks_duplicate(s, conn, make_item, clients):
 
 
 def test_intake_records_the_client(s, conn, make_item, tmp_path):
-    spool = "/Users/owner/PrintInbox/spool/4-untitled.pdf"
+    spool = "/Users/owner/AIPrintKnowledge/spool/4-untitled.pdf"
     log = tmp_path / "ipp.log"
     log.write_text('192.168.1.50 Print-Job document-format="application/pdf"\n'
                    f'Created job file "{spool}", format "application/pdf".\n')

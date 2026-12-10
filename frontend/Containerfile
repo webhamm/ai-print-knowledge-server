@@ -7,8 +7,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends cups-ipp-utils libnss-mdns \
  && rm -rf /var/lib/apt/lists/*
 
-COPY run-ipp.sh ipp-hook.sh /opt/print-inbox/
-RUN chmod 755 /opt/print-inbox/run-ipp.sh /opt/print-inbox/ipp-hook.sh
+COPY run-ipp.sh ipp-hook.sh /opt/ai-print-knowledge-server/
+RUN chmod 755 /opt/ai-print-knowledge-server/run-ipp.sh /opt/ai-print-knowledge-server/ipp-hook.sh
 
-ENV PRINTINBOX_DATA=/data
-CMD ["/opt/print-inbox/run-ipp.sh"]
+ENV APKS_DATA=/data
+CMD ["/opt/ai-print-knowledge-server/run-ipp.sh"]

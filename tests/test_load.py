@@ -13,10 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pdfs
-import printinbox
-from printinbox import db, inbox, layout, worker
-from printinbox.api.app import create_app
-from printinbox.config import Settings
+import ai_print_knowledge_server
+from ai_print_knowledge_server import db, inbox, layout, worker
+from ai_print_knowledge_server.api.app import create_app
+from ai_print_knowledge_server.config import Settings
 
 pytestmark = pytest.mark.slow
 
@@ -34,13 +34,13 @@ def test_300_page_job(tmp_path):
     manifest = layout.job_dir(s, job_id) / "job.json"
     # The worker runs as its own process so that its memory can be measured. The
     # model address is a closed local port: nothing leaves this machine.
-    env = {**os.environ, "PRINTINBOX_DATA": str(s.data_dir), "PRINTINBOX_DB": str(s.db_path),
+    env = {**os.environ, "APKS_DATA": str(s.data_dir), "APKS_DB": str(s.db_path),
            "VLM_BASE_URL": "http://127.0.0.1:9/v1", "EMBED_BASE_URL": "http://127.0.0.1:9/v1",
-           "PYTHONPATH": str(Path(printinbox.__file__).resolve().parents[1])}
+           "PYTHONPATH": str(Path(ai_print_knowledge_server.__file__).resolve().parents[1])}
     log = tmp_path / "worker.log"
     started = time.monotonic()
     with open(log, "w") as out:
-        child = subprocess.Popen([sys.executable, "-m", "printinbox.cli", "worker", "--once"], env=env,
+        child = subprocess.Popen([sys.executable, "-m", "ai_print_knowledge_server.cli", "worker", "--once"], env=env,
                                  stdout=out, stderr=subprocess.STDOUT)
         seen = set()
         while True:
@@ -84,7 +84,7 @@ def test_300_page_job(tmp_path):
 NORMALIZE = """
 import sys
 from pathlib import Path
-from printinbox import normalize
+from ai_print_knowledge_server import normalize
 print(normalize.normalize(Path(sys.argv[1]), "image/pwg-raster", Path(sys.argv[2])).page_count)
 """
 
@@ -95,7 +95,7 @@ def test_300_page_raster_job_becomes_a_pdf_in_bounded_memory(tmp_path):
     import numpy as np
 
     import rasters
-    from printinbox import parse
+    from ai_print_knowledge_server import parse
 
     pages, width, height = 300, 2480, 3508          # A4 at 300 dpi, gray
     rng = np.random.default_rng(3)
@@ -113,7 +113,7 @@ def test_300_page_raster_job_becomes_a_pdf_in_bounded_memory(tmp_path):
     size = original.stat().st_size
     assert size < Settings(data_dir=tmp_path).max_job_bytes, "the test file must be one the worker would accept"
 
-    env = {**os.environ, "PYTHONPATH": str(Path(printinbox.__file__).resolve().parents[1])}
+    env = {**os.environ, "PYTHONPATH": str(Path(ai_print_knowledge_server.__file__).resolve().parents[1])}
     log = tmp_path / "normalize.log"
     started = time.monotonic()
     with open(log, "w") as fh:

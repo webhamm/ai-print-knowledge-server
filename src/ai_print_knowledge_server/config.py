@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Names a container uses for the machine it runs on.
@@ -21,12 +21,12 @@ class RemoteInferenceBlocked(RuntimeError):
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
 
-    data_dir: Path = Field(Path("/data"), validation_alias="PRINTINBOX_DATA")
-    db_path: Path = Field(Path("/var/lib/printinbox/index.sqlite"), validation_alias="PRINTINBOX_DB")
+    data_dir: Path = Field(Path("/data"), validation_alias=AliasChoices("APKS_DATA", "PRINTINBOX_DATA"))
+    db_path: Path = Field(Path("/var/lib/ai-print-knowledge-server/index.sqlite"), validation_alias=AliasChoices("APKS_DB", "PRINTINBOX_DB"))
     portal_base_url: str = Field("http://localhost:8630", validation_alias="PORTAL_BASE_URL")
     # Where the printer itself listens (the host's ippeveprinter); shown on the status page.
-    ipp_port: int = Field(8631, validation_alias="PRINTINBOX_PORT")
-    printer_name: str = Field("Hermes Print Inbox", validation_alias="PRINTINBOX_NAME")
+    ipp_port: int = Field(8631, validation_alias=AliasChoices("APKS_PORT", "PRINTINBOX_PORT"))
+    printer_name: str = Field("AI Knowledge", validation_alias=AliasChoices("APKS_NAME", "PRINTINBOX_NAME"))
 
     vlm_base_url: str = Field("http://192.168.1.71:11434/v1", validation_alias="VLM_BASE_URL")
     vlm_model: str = Field("qwen/qwen3.8-27b", validation_alias="VLM_MODEL")

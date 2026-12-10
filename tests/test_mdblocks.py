@@ -1,7 +1,7 @@
 """Edited Markdown read back into blocks, and the page markers of the text editor."""
 import pytest
 
-from printinbox.mdblocks import join_marked, markdown_to_blocks, split_marked
+from ai_print_knowledge_server.mdblocks import join_marked, markdown_to_blocks, split_marked
 
 J = "20261206T053418Z-4f6d9af5"
 

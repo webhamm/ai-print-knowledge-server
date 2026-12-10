@@ -1,8 +1,8 @@
 """Pictures in document.md: placeholders become asset links, captions are filled in later."""
 from pathlib import Path
 
-from printinbox import markdown
-from printinbox.parse import Figure
+from ai_print_knowledge_server import markdown
+from ai_print_knowledge_server.parse import Figure
 
 J = "20261205T153326Z-9f2c41aa"
 

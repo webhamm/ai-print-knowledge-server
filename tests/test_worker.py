@@ -1,7 +1,7 @@
 """The worker loop: take in what the printer left, then process jobs one at a time."""
 import json
 
-from printinbox import cli, db, index, inbox, layout, pipeline, worker
+from ai_print_knowledge_server import cli, db, index, inbox, layout, pipeline, worker
 
 
 def rows(s):
@@ -104,8 +104,8 @@ def test_worker_with_nothing_to_do_returns(s, run_worker):
 
 
 def test_cli_submit_then_worker_once(s, testpage_pdf, monkeypatch, capsys):
-    monkeypatch.setenv("PRINTINBOX_DATA", str(s.data_dir))
-    monkeypatch.setenv("PRINTINBOX_DB", str(s.db_path))
+    monkeypatch.setenv("APKS_DATA", str(s.data_dir))
+    monkeypatch.setenv("APKS_DB", str(s.db_path))
     assert cli.main(["submit", str(testpage_pdf), "--name", "From the CLI", "--user", "pat"]) == 0
     job_id = capsys.readouterr().out.strip().splitlines()[-1]
     assert layout.is_job_id(job_id)
@@ -118,7 +118,7 @@ def test_cli_submit_then_worker_once(s, testpage_pdf, monkeypatch, capsys):
 
 
 def test_cli_submit_missing_file(s, monkeypatch, capsys):
-    monkeypatch.setenv("PRINTINBOX_DATA", str(s.data_dir))
+    monkeypatch.setenv("APKS_DATA", str(s.data_dir))
     assert cli.main(["submit", "/nonexistent/file.pdf"]) == 2
     assert "not found" in capsys.readouterr().err
 

@@ -14,9 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pdfs
-from printinbox import cli, db, export, inbox, jobs, layout, library, ops, parse, pipeline, vlm, worker
-from printinbox.api.app import create_app
-from printinbox.config import Settings
+from ai_print_knowledge_server import cli, db, export, inbox, jobs, layout, library, ops, parse, pipeline, vlm, worker
+from ai_print_knowledge_server.api.app import create_app
+from ai_print_knowledge_server.config import Settings
 
 HOOK = Path(__file__).resolve().parents[1] / "frontend" / "ipp-hook.sh"
 ADMIN = ("x", "boss")
@@ -356,7 +356,7 @@ def test_restart_does_not_overwrite(s, tmp_path, run_worker):
     spool.parent.mkdir(parents=True)
     docs = [pdfs.html_to_pdf(f"<h1>Letter {n}</h1><p>Marker RESTART{n}.</p>", tmp_path / f"{n}.pdf").read_bytes()
             for n in (1, 2)]
-    env = {"PATH": os.environ["PATH"], "PRINTINBOX_DATA": str(s.data_dir), "CONTENT_TYPE": "application/pdf",
+    env = {"PATH": os.environ["PATH"], "APKS_DATA": str(s.data_dir), "CONTENT_TYPE": "application/pdf",
            "IPP_JOB_ID": "1", "IPP_JOB_NAME": "Untitled", "IPP_JOB_ORIGINATING_USER_NAME": "sam"}
     for content in docs:
         spool.write_bytes(content)

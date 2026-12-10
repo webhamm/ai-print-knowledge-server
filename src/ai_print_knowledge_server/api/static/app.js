@@ -1,4 +1,4 @@
-// Print Inbox portal script. No third-party code.
+// AI Print Knowledge Server portal script. No third-party code.
 //
 // 1. Polling: an element with hx-get="/url" and hx-trigger="every Ns" is refreshed
 //    from that URL every N seconds. hx-swap="outerHTML" (the default) replaces the

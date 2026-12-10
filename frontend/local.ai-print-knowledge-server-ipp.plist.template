@@ -1,26 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Starts the Print Inbox containers once at login.
+<!-- The AI Print Knowledge Server printer: ippeveprinter, restarted if it ever stops.
      Filled in and installed by frontend/install-macos.sh. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>local.print-inbox-stack</string>
+    <string>local.ai-print-knowledge-server-ipp</string>
     <key>ProgramArguments</key>
     <array>
         <string>/bin/sh</string>
-        <string>@INSTALL_DIR@/start-stack.sh</string>
+        <string>@INSTALL_DIR@/run-ipp.sh</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
         <string>@PATH@</string>
+        <key>APKS_DATA</key>
+        <string>@DATA@</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
     <key>StandardOutPath</key>
-    <string>@DATA@/logs/launchd-stack.log</string>
+    <string>@DATA@/logs/launchd-ipp.log</string>
     <key>StandardErrorPath</key>
-    <string>@DATA@/logs/launchd-stack.log</string>
+    <string>@DATA@/logs/launchd-ipp.log</string>
 </dict>
 </plist>

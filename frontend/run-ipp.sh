@@ -1,12 +1,15 @@
 #!/bin/sh
-# Starts the Print Inbox IPP front end. Run by launchd on macOS and by the
+# Starts the AI Print Knowledge Server IPP front end. Run by launchd on macOS and by the
 # `ipp` service of the linux-host compose profile.
 #
-#   PRINTINBOX_DATA     data root                (default ~/PrintInbox)
-#   PRINTINBOX_PORT     IPP port                 (default 8631)
-#   PRINTINBOX_FORMATS  accepted MIME types      (default PDF, URF, PWG raster, JPEG)
-#   PRINTINBOX_MDNS     DNS-SD subtypes, or "off" (default _print,_universal)
-#   PRINTINBOX_NAME     printer name             (default "Hermes Print Inbox")
+#   APKS_DATA     data root                (default ~/AIPrintKnowledge)
+#   APKS_PORT     IPP port                 (default 8631)
+#   APKS_FORMATS  accepted MIME types      (default PDF, URF, PWG raster, JPEG)
+#   APKS_MDNS     DNS-SD subtypes, or "off" (default _print,_universal)
+#   APKS_NAME     printer name             (default "AI Knowledge")
+#
+# The PRINTINBOX_-prefixed names from earlier installs are read as fallbacks,
+# so an old settings file or environment still works.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +22,10 @@ if [ -f "$here/.env" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
         key=${line%%=*}
         case "$key" in
-            PRINTINBOX_DATA|PRINTINBOX_PORT|PRINTINBOX_FORMATS|PRINTINBOX_MDNS|PRINTINBOX_NAME) ;;
+            PRINTINBOX_*) key=APKS_${key#PRINTINBOX_} ;;
+        esac
+        case "$key" in
+            APKS_DATA|APKS_PORT|APKS_FORMATS|APKS_MDNS|APKS_NAME) ;;
             *) continue ;;
         esac
         value=${line#*=}
@@ -33,14 +39,14 @@ if [ -f "$here/.env" ]; then
     done < "$here/.env"
 fi
 
-data=${PRINTINBOX_DATA:-$HOME/PrintInbox}
+data=${APKS_DATA:-${PRINTINBOX_DATA:-$HOME/AIPrintKnowledge}}
 case "$data" in
     "~/"*) data="$HOME/${data#??}" ;;
 esac
-port=${PRINTINBOX_PORT:-8631}
-formats=${PRINTINBOX_FORMATS:-application/pdf,image/urf,image/pwg-raster,image/jpeg}
-mdns=${PRINTINBOX_MDNS:-_print,_universal}
-name=${PRINTINBOX_NAME:-Hermes Print Inbox}
+port=${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
+formats=${APKS_FORMATS:-${PRINTINBOX_FORMATS:-application/pdf,image/urf,image/pwg-raster,image/jpeg}}
+mdns=${APKS_MDNS:-${PRINTINBOX_MDNS:-_print,_universal}}
+name=${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
 
 mkdir -p "$data/spool" "$data/inbox" "$data/logs"
 log="$data/logs/ippeveprinter.log"
@@ -50,12 +56,12 @@ if [ -f "$log" ] && [ "$(wc -c < "$log" | tr -d ' ')" -gt 20971520 ]; then
     mv -f "$log" "$log.1"
 fi
 
-export PRINTINBOX_DATA="$data"
+export APKS_DATA="$data"
 
 # No -2: one-sided only, so clients never send rotated back sides.
 # No -k: the hook clones the payload; ippeveprinter then removes its own copy.
 exec ippeveprinter --no-web-forms -v \
     -p "$port" -r "$mdns" -f "$formats" \
-    -s 10,10 -M Hermes -m "Print Inbox" -l "Home network" \
+    -s 10,10 -M Hermes -m "AI Print Knowledge Server" -l "Home network" \
     -d "$data/spool" -c "$here/ipp-hook.sh" \
     "$name" 2>>"$log"

@@ -120,7 +120,7 @@ def test_a_rewrite_needs_an_instruction(lib):
 def test_edit_a_picture_description(s, conn, job_with_figure):
     from fastapi.testclient import TestClient
 
-    from printinbox.api.app import create_app
+    from ai_print_knowledge_server.api.app import create_app
 
     client = TestClient(create_app(s))
     fig = conn.execute("SELECT id FROM assets WHERE job_id=? AND kind='figure'", (job_with_figure,)).fetchone()[0]

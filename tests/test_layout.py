@@ -1,7 +1,7 @@
 import pytest
 
-from printinbox import layout
-from printinbox.config import Settings
+from ai_print_knowledge_server import layout
+from ai_print_knowledge_server.config import Settings
 
 JOB = "20261205T153326Z-9f2c41aa"
 

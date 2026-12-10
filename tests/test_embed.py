@@ -4,8 +4,8 @@ import json
 import httpx
 import pytest
 
-from printinbox import embed
-from printinbox.config import RemoteInferenceBlocked, Settings
+from ai_print_knowledge_server import embed
+from ai_print_knowledge_server.config import RemoteInferenceBlocked, Settings
 
 BASE = "http://192.168.1.71:11434/v1"
 

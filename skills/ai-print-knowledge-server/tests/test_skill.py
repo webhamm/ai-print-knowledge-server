@@ -1,7 +1,7 @@
-"""The Hermes skill for Print Inbox: its front matter, that it teaches every
+"""The Hermes skill for AI Print Knowledge Server: its front matter, that it teaches every
 tool by its real name, and that the install script only copies the skill.
 
-Run on the host:  uv run --no-project --python 3.12 --with pytest pytest skills/print-inbox/tests -q
+Run on the host:  uv run --no-project --python 3.12 --with pytest pytest skills/ai-print-knowledge-server/tests -q
 """
 import os
 import re
@@ -9,8 +9,8 @@ import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-SKILL = REPO / "skills" / "print-inbox" / "SKILL.md"
-SERVER = REPO / "src" / "printinbox" / "mcp_server.py"
+SKILL = REPO / "skills" / "ai-print-knowledge-server" / "SKILL.md"
+SERVER = REPO / "src" / "ai_print_knowledge_server" / "mcp_server.py"
 INSTALL = REPO / "scripts" / "install-hermes.sh"
 TOOLS = ["search_prints", "list_prints", "get_print", "get_asset", "create_export", "export_print", "publish_file",
          "list_exports", "inbox_status", "update_print", "list_tags", "print_history", "undo_change"]
@@ -26,9 +26,9 @@ def parts() -> tuple[dict, str]:
 
 def test_skill_front_matter_and_tools():
     fields, body = parts()
-    assert fields["name"] == "print-inbox"
-    assert fields["description"] == ("Use when the user asks about documents they printed, the print inbox, "
-                                     "or wants a file made from printed documents.")
+    assert fields["name"] == "ai-print-knowledge-server"
+    assert fields["description"] == ("Use when the user asks about documents they printed, the household's "
+                                     "virtual printer, or wants a file made from printed documents.")
     for tool in TOOLS:
         assert f"`{tool}`" in body, tool
     assert "download_url" in body
@@ -78,10 +78,10 @@ def test_install_copies_the_skill_and_prints_the_config_block(tmp_path):
     (hermes / "config.yaml").write_text("model: local\n")
     done = run_install(tmp_path)
     assert done.returncode == 0, done.stderr
-    installed = hermes / "skills" / "productivity" / "print-inbox" / "SKILL.md"
+    installed = hermes / "skills" / "productivity" / "ai-print-knowledge-server" / "SKILL.md"
     assert installed.read_text() == SKILL.read_text()
     assert [p.name for p in installed.parent.iterdir()] == ["SKILL.md"], "only the skill itself is installed"
-    assert "mcp_servers:\n  printinbox:\n    url: http://127.0.0.1:8632/mcp\n    enabled: true\n" in done.stdout
+    assert "mcp_servers:\n  ai-print-knowledge-server:\n    url: http://127.0.0.1:8632/mcp\n    enabled: true\n" in done.stdout
     assert "launchctl kickstart -k gui/" in done.stdout
     assert (hermes / "config.yaml").read_text() == "model: local\n", "the script never edits the configuration"
     assert sorted(p.name for p in hermes.iterdir()) == ["config.yaml", "skills"]
@@ -90,7 +90,7 @@ def test_install_copies_the_skill_and_prints_the_config_block(tmp_path):
 def test_install_twice_is_the_same_as_once(tmp_path):
     (tmp_path / ".hermes").mkdir()
     assert run_install(tmp_path).returncode == 0
-    target = tmp_path / ".hermes" / "skills" / "productivity" / "print-inbox" / "SKILL.md"
+    target = tmp_path / ".hermes" / "skills" / "productivity" / "ai-print-knowledge-server" / "SKILL.md"
     target.write_text("an older copy")
     assert run_install(tmp_path).returncode == 0
     assert target.read_text() == SKILL.read_text()

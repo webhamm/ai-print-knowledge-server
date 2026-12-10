@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from printinbox import db, inbox, jobs, layout
+from ai_print_knowledge_server import db, inbox, jobs, layout
 
 A = "20261205T153326Z-9f2c41aa"
 B = "20261205T153400Z-00000002"
@@ -157,7 +157,7 @@ def test_manifest_roundtrip_leaves_no_temp_files(tmp_path):
 def _manifest_writers():
     import json
 
-    from printinbox import captions, pipeline
+    from ai_print_knowledge_server import captions, pipeline
 
     return {
         "jobs": jobs.write_manifest,

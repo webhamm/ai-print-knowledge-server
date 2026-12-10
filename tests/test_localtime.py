@@ -2,7 +2,7 @@
 clock of the machine this runs on (the TZ setting)."""
 import pytest
 
-from printinbox import localtime
+from ai_print_knowledge_server import localtime
 
 
 @pytest.mark.parametrize("stamp, shown", [

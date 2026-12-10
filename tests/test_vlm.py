@@ -7,8 +7,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from printinbox import vlm
-from printinbox.config import RemoteInferenceBlocked, Settings
+from ai_print_knowledge_server import vlm
+from ai_print_knowledge_server.config import RemoteInferenceBlocked, Settings
 
 GOOD = {"caption": "Bar chart of rainfall by month", "description": "Four blue bars. March is the tallest.",
         "visible_text": "Rainfall by month Jan Feb Mar Apr", "kind": "chart"}

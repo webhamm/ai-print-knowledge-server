@@ -1,7 +1,7 @@
 """Access: open on the LAN by default; passwords are opt-in; admin actions need their own."""
 import pytest
 
-from printinbox import layout
+from ai_print_knowledge_server import layout
 
 P = "20261205T110000Z-000000aa"
 PATHS = ["/", "/status", "/search?q=x", "/api/v1/jobs", "/api/v1/status", f"/files/jobs/{P}/original"]
@@ -50,7 +50,7 @@ def test_admin_needs_the_admin_password(fresh, add_job_row):
 
 
 def test_admin_delete_removes_row_files_and_search_hits(fresh, testpage_pdf):
-    from printinbox import inbox, worker
+    from ai_print_knowledge_server import inbox, worker
 
     s, client = fresh(portal_admin_password="boss")
     job_id = inbox.submit(s, testpage_pdf)
@@ -66,7 +66,7 @@ def test_admin_delete_removes_row_files_and_search_hits(fresh, testpage_pdf):
 
 
 def test_admin_reprocess_queues_the_job_again(fresh, testpage_pdf):
-    from printinbox import inbox, jobs, worker
+    from ai_print_knowledge_server import inbox, jobs, worker
 
     s, client = fresh(portal_admin_password="boss")
     job_id = inbox.submit(s, testpage_pdf)
@@ -131,8 +131,8 @@ def test_the_names_a_home_network_uses_are_answered(fresh, host):
 def test_the_address_in_the_settings_is_answered_whatever_it_is(tmp_path):
     from fastapi.testclient import TestClient
 
-    from printinbox.api.app import create_app
-    from printinbox.config import Settings
+    from ai_print_knowledge_server.api.app import create_app
+    from ai_print_knowledge_server.config import Settings
 
     s = Settings(data_dir=tmp_path / "data", db_path=tmp_path / "db" / "index.sqlite",
                  portal_base_url="https://prints.example.org")

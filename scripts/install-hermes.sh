@@ -1,12 +1,12 @@
 #!/bin/sh
-# Installs the Print Inbox skill for Hermes: copies SKILL.md into
-# ~/.hermes/skills/productivity/print-inbox/ and prints what to add to
+# Installs the AI Print Knowledge Server skill for Hermes: copies SKILL.md into
+# ~/.hermes/skills/productivity/ai-print-knowledge-server/ and prints what to add to
 # ~/.hermes/config.yaml. It does not edit the configuration and does not
 # restart anything; those two steps are done by hand.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-skill="$here/../skills/print-inbox/SKILL.md"
+skill="$here/../skills/ai-print-knowledge-server/SKILL.md"
 hermes="$HOME/.hermes"
 
 if [ ! -d "$hermes" ]; then
@@ -18,7 +18,7 @@ if [ ! -f "$skill" ]; then
     exit 1
 fi
 
-target="$hermes/skills/productivity/print-inbox"
+target="$hermes/skills/productivity/ai-print-knowledge-server"
 mkdir -p "$target"
 cp "$skill" "$target/SKILL.md"
 echo "Installed the skill: $target/SKILL.md"
@@ -28,10 +28,10 @@ cat <<'EOF'
 Two steps are left, by hand:
 
 1. Add this to ~/.hermes/config.yaml. If the file already has an
-   "mcp_servers:" key, add only the "printinbox:" entry under it.
+   "mcp_servers:" key, add only the "ai-print-knowledge-server:" entry under it.
 
 mcp_servers:
-  printinbox:
+  ai-print-knowledge-server:
     url: http://127.0.0.1:8632/mcp
     enabled: true
 

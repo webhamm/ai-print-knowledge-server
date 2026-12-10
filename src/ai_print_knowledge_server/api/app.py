@@ -23,7 +23,7 @@ def create_app(s: Settings, embed_client: EmbedClient | None = None) -> FastAPI:
     finally:
         conn.close()
 
-    app = FastAPI(title="Print Inbox", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="AI Print Knowledge Server", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
     app.state.embed = embed_client or EmbedClient(s)     # search asks it for the query's vector
 
@@ -32,7 +32,7 @@ def create_app(s: Settings, embed_client: EmbedClient | None = None) -> FastAPI:
         host = request.headers.get("host", "")
         if not host_allowed(host, s):
             return PlainTextResponse(
-                f"Print Inbox does not answer to the name {host!r}. If this is the right address for it, "
+                f"AI Print Knowledge Server does not answer to the name {host!r}. If this is the right address for it, "
                 "set PORTAL_BASE_URL to that address in .env and restart.\n", status_code=421)
         return await call_next(request)
 

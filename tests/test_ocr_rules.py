@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 import rasters
-from printinbox import index, inbox, layout, parse
+from ai_print_knowledge_server import index, inbox, layout, parse
 
 FIX = Path(__file__).parent / "fixtures" / "raster"
 
@@ -63,7 +63,7 @@ def test_text_pdf_not_ocrd(s, tmp_path, testpage_pdf):
     doc = parse.parse_pdf(testpage_pdf, tmp_path, job_name="Untitled", force_ocr=False, s=s)
     assert doc.engine == "docling"
     assert [p.ocr_used for p in doc.pages] == [False]
-    assert "PRINT INBOX TEST PAGE 7391" in doc.markdown
+    assert "APKS SERVER TEST PAGE 7391" in doc.markdown
 
 
 def test_image_only_pdf_page_is_ocrd(s, tmp_path, image_only_pdf):

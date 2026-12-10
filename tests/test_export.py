@@ -11,10 +11,10 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 import pytest
 
-from printinbox import db, export, inbox, pipeline
-from printinbox.clientmap import ClientMap
-from printinbox.config import Settings
-from printinbox.export import ExportRequest, Sheet
+from ai_print_knowledge_server import db, export, inbox, pipeline
+from ai_print_knowledge_server.clientmap import ClientMap
+from ai_print_knowledge_server.config import Settings
+from ai_print_knowledge_server.export import ExportRequest, Sheet
 
 TITLE = "Rainfall report"
 
@@ -172,7 +172,7 @@ def test_zip_bundle(lib):
     assert manifest["title"] == TITLE and manifest["request"] == "a bundle of the rainfall report"
     assert manifest["source_job_ids"] == [lib.job_id]
     assert manifest["images"] == [{"asset_id": lib.figure, "file": image, "job_id": lib.job_id, "page": 1, "caption": ""}]
-    assert manifest["sources"][0]["job_id"] == lib.job_id and manifest["sources"][0]["title"] == "Print Inbox Check"
+    assert manifest["sources"][0]["job_id"] == lib.job_id and manifest["sources"][0]["title"] == "Apks Server Check"
 
 
 def test_zip_with_originals(lib):
@@ -396,10 +396,10 @@ def test_export_print_whole_document(lib):
     result = export.export_print(lib.conn, lib.s, lib.job_id, "docx", created_by="portal")
     data = lib.read(result)
     body = member(data, "word/document.xml").decode()
-    assert "Print Inbox Check" in body and "7391" in body and result.filename == "print-inbox-check.docx"
+    assert "Apks Server Check" in body and "7391" in body and result.filename == "apks-server-check.docx"
     assert [n for n in names(data) if n.startswith("word/media/")], "the document's chart comes along"
     row = export.get(lib.conn, lib.s, result.export_id)
-    assert row["source_job_ids"] == [lib.job_id] and row["created_by"] == "portal" and row["title"] == "Print Inbox Check"
+    assert row["source_job_ids"] == [lib.job_id] and row["created_by"] == "portal" and row["title"] == "Apks Server Check"
 
 
 def test_export_print_tables_as_a_spreadsheet(lib):

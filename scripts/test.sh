@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-image=printinbox:local
+image=ai-print-knowledge-server:local
 if [ "${1:-}" = "--build" ]; then
     shift
     podman build -q -t "$image" -f Containerfile . >/dev/null
@@ -16,8 +16,8 @@ fi
 
 exec podman run --rm \
     -v "$PWD":/app \
-    -v printinbox-models:/models \
-    -e PRINTINBOX_DATA=/tmp/printinbox-data \
-    -e PRINTINBOX_DB=/tmp/printinbox-db/index.sqlite \
+    -v ai-print-knowledge-server-models:/models \
+    -e APKS_DATA=/tmp/ai-print-knowledge-server-data \
+    -e APKS_DB=/tmp/ai-print-knowledge-server-db/index.sqlite \
     -w /app "$image" \
     python -m pytest -q -p no:cacheprovider --ignore=tests/frontend "$@"

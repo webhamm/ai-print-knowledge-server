@@ -1,15 +1,16 @@
 import pytest
+from pathlib import Path
 
-from printinbox.config import RemoteInferenceBlocked, Settings, assert_private_url, get_settings
+from ai_print_knowledge_server.config import RemoteInferenceBlocked, Settings, assert_private_url, get_settings
 
 
 def test_defaults_match_the_spec(monkeypatch):
-    for name in ("PRINTINBOX_DATA", "PRINTINBOX_DB", "VLM_BASE_URL", "VLM_MODEL", "EMBED_BASE_URL",
+    for name in ("APKS_DATA", "APKS_DB", "VLM_BASE_URL", "VLM_MODEL", "EMBED_BASE_URL",
                  "EMBED_MODEL", "ALLOW_REMOTE_INFERENCE", "PORTAL_PASSWORD", "PORTAL_ADMIN_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
     s = Settings()
     assert str(s.data_dir) == "/data"
-    assert str(s.db_path) == "/var/lib/printinbox/index.sqlite"
+    assert str(s.db_path) == "/var/lib/ai-print-knowledge-server/index.sqlite"
     assert s.vlm_base_url == "http://192.168.1.71:11434/v1"
     assert s.vlm_model == "qwen/qwen3.8-27b"
     assert s.embed_model == "text-embedding-nomic-embed-text-v1.5"
@@ -28,7 +29,7 @@ def test_embed_url_defaults_to_vision_url():
 
 
 def test_environment_names(monkeypatch, tmp_path):
-    monkeypatch.setenv("PRINTINBOX_DATA", str(tmp_path))
+    monkeypatch.setenv("APKS_DATA", str(tmp_path))
     monkeypatch.setenv("VLM_MODEL", "some/vision-model")
     monkeypatch.setenv("ALLOW_REMOTE_INFERENCE", "1")
     monkeypatch.setenv("PORTAL_BASE_URL", "http://mac.local:8630/")
@@ -63,3 +64,17 @@ def test_public_url_blocked(url):
 
 def test_public_url_allowed_with_flag():
     assert_private_url("https://api.example.com/v1", Settings(allow_remote_inference=True))
+
+
+def test_old_setting_names_still_work(monkeypatch):
+    monkeypatch.delenv("APKS_DATA", raising=False)
+    monkeypatch.setenv("APKS_DATA", "/old")
+    assert Settings().data_dir == Path("/old")
+    monkeypatch.setenv("APKS_DATA", "/new")
+    assert Settings().data_dir == Path("/new")
+
+
+def test_new_defaults(monkeypatch):
+    for key in ("APKS_NAME", "APKS_NAME"):
+        monkeypatch.delenv(key, raising=False)
+    assert Settings().printer_name == "AI Knowledge"

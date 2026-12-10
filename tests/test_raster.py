@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 
 import rasters
-from printinbox import raster
+from ai_print_knowledge_server import raster
 
 FIX = Path(__file__).parent / "fixtures" / "raster"
 LETTER_300 = sorted(FIX.glob("testpage-letter-300-*"))

@@ -8,9 +8,9 @@ import pytest
 from PIL import Image
 
 import pdfs
-from printinbox import assets, db, index, inbox, jobs, layout, pipeline, render
-from printinbox.clientmap import ClientMap
-from printinbox.config import Settings
+from ai_print_knowledge_server import assets, db, index, inbox, jobs, layout, pipeline, render
+from ai_print_knowledge_server.clientmap import ClientMap
+from ai_print_knowledge_server.config import Settings
 
 
 @dataclass
@@ -106,7 +106,7 @@ def test_markdown_has_asset_link(done):
 def test_words_inside_the_picture_are_not_a_heading(done):
     text = (done.job_dir / "document.md").read_text()
     headings = [line for line in text.splitlines() if line.startswith("#")]
-    assert headings == ["# Print Inbox Check", "## Order summary"]
+    assert headings == ["# Apks Server Check", "## Order summary"]
     assert f"![Rainfall by month](asset://{done.job_id}-f0001)" in text
     hit = index.search(done.conn, done.s, "rainfall").hits[0]
     assert hit.job_id == done.job_id and hit.assets[0]["asset_id"].endswith("f0001")
@@ -121,7 +121,7 @@ def test_chunk_links_figure(done):
 
 
 def test_search_hit_carries_assets(done):
-    hit = index.search(done.conn, done.s, "PRINT INBOX").hits[0]
+    hit = index.search(done.conn, done.s, "TEST PAGE 7391").hits[0]
     assert hit.assets[0]["asset_id"].endswith("f0001")
     assert hit.assets[0] == {"asset_id": f"{done.job_id}-f0001", "kind": "figure", "page": 1, "caption": "",
                              "url": f"http://printhost.local:8630/files/assets/{done.job_id}-f0001"}

@@ -8,8 +8,8 @@ ENV PYTHONUNBUFFERED=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH \
     HF_HOME=/models/hf \
-    PRINTINBOX_DATA=/data \
-    PRINTINBOX_DB=/var/lib/printinbox/index.sqlite
+    APKS_DATA=/data \
+    APKS_DB=/var/lib/ai-print-knowledge-server/index.sqlite
 
 # pandoc: exports. tesseract: OCR. pango/harfbuzz: WeasyPrint (PDF export).
 # libgl1/libglib2.0-0: OpenCV, pulled in by Docling. Fonts: PDF export and OCR tests.
@@ -30,5 +30,5 @@ RUN uv sync --frozen --no-install-project
 COPY src ./src
 RUN uv sync --frozen
 
-RUN mkdir -p /data /var/lib/printinbox /models
-CMD ["printinbox", "--help"]
+RUN mkdir -p /data /var/lib/ai-print-knowledge-server /models
+CMD ["ai-print-knowledge-server", "--help"]

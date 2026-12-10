@@ -9,9 +9,9 @@ import pytest
 from PIL import Image
 
 import pdfs
-from printinbox import parse
-from printinbox.chunk import chunk_blocks
-from printinbox.parse import Block
+from ai_print_knowledge_server import parse
+from ai_print_knowledge_server.chunk import chunk_blocks
+from ai_print_knowledge_server.parse import Block
 
 # Where the chart sits on the generated test page, as fractions of the page.
 CHART = (0.102, 0.198, 0.658, 0.466)
@@ -25,7 +25,7 @@ def figures_for(pdf, out, blocks, boxes):
 
 def page_text_blocks():
     """The test page as a layout pass that saw no picture would report it."""
-    blocks = [Block("heading", 1, "Print Inbox Check", 1, None), Block("text", 0, "PRINT INBOX TEST PAGE 7391.", 1, None),
+    blocks = [Block("heading", 1, "Apks Server Check", 1, None), Block("text", 0, "APKS SERVER TEST PAGE 7391.", 1, None),
               Block("heading", 2, "Order summary", 1, None), Block("table", 0, "| Item |", 1, 1)]
     boxes = [(0.10, 0.09, 0.49, 0.13), (0.10, 0.15, 0.86, 0.18), (0.10, 0.485, 0.36, 0.51), (0.10, 0.53, 0.38, 0.65)]
     return blocks, boxes
@@ -61,11 +61,11 @@ def test_two_regions_in_one_stored_picture_make_one_figure(tmp_path, testpage_pd
 
 
 def test_words_read_off_a_picture_move_into_it(tmp_path, testpage_pdf):
-    blocks = [Block("text", 0, "PRINT INBOX TEST PAGE 7391.", 1, None), Block("heading", 2, "Rainfall by month", 1, None),
+    blocks = [Block("text", 0, "APKS SERVER TEST PAGE 7391.", 1, None), Block("heading", 2, "Rainfall by month", 1, None),
               Block("figure", 0, "", 1, None), Block("text", 0, "Jan", 1, None)]
     boxes = [(0.10, 0.15, 0.86, 0.18), (0.12, 0.21, 0.29, 0.22), (0.14, 0.26, 0.64, 0.46), (0.21, 0.43, 0.24, 0.45)]
     (figure,), _ = figures_for(testpage_pdf, tmp_path, blocks, boxes)
-    assert [(b.kind, b.text) for b in blocks] == [("text", "PRINT INBOX TEST PAGE 7391."),
+    assert [(b.kind, b.text) for b in blocks] == [("text", "APKS SERVER TEST PAGE 7391."),
                                                   ("figure", "Rainfall by month Jan")]
     assert figure.text == "Rainfall by month Jan"
 
@@ -101,13 +101,13 @@ def scan_pdf(tmp_path, testpage_pdf):
 
 
 def test_a_scanned_page_is_not_its_own_figure(tmp_path, scan_pdf):
-    blocks = [Block("text", 0, "PRINT INBOX TEST PAGE 7391.", 1, None)]
+    blocks = [Block("text", 0, "APKS SERVER TEST PAGE 7391.", 1, None)]
     figures, written = figures_for(scan_pdf, tmp_path, blocks, [(0.10, 0.15, 0.86, 0.18)])
     assert figures == [] and written == [] and [b.kind for b in blocks] == ["text"]
 
 
 def test_picture_region_on_a_scan_is_cut_out_and_keeps_the_text(tmp_path, scan_pdf):
-    blocks = [Block("text", 0, "PRINT INBOX TEST PAGE 7391.", 1, None), Block("figure", 0, "", 1, None),
+    blocks = [Block("text", 0, "APKS SERVER TEST PAGE 7391.", 1, None), Block("figure", 0, "", 1, None),
               Block("text", 0, "Rainfall by month", 1, None)]
     boxes = [(0.10, 0.15, 0.86, 0.18), CHART, (0.12, 0.21, 0.29, 0.22)]
     (figure,), _ = figures_for(scan_pdf, tmp_path, blocks, boxes)
@@ -136,7 +136,7 @@ def test_figures_are_numbered_in_reading_order_across_pages(tmp_path):
 
 
 def test_failed_parse_leaves_no_figures_behind(tmp_path, testpage_pdf, monkeypatch):
-    from printinbox.config import Settings
+    from ai_print_knowledge_server.config import Settings
 
     real = parse._extract_figures
 

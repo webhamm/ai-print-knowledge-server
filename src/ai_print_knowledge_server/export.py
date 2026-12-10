@@ -90,7 +90,7 @@ class ExportError(Exception):
 class UnsupportedFormat(ExportError):
     def __init__(self, format: str):
         super().__init__(
-            f"'{format}' is not a format Print Inbox can make. Supported: {', '.join(SUPPORTED_FORMATS)}. "
+            f"'{format}' is not a format AI Print Knowledge Server can make. Supported: {', '.join(SUPPORTED_FORMATS)}. "
             "For any other kind of file, produce it yourself and hand it over with publish_file.")
 
 
@@ -137,7 +137,7 @@ def create_export(conn: sqlite3.Connection, s: Settings, req: ExportRequest) -> 
     if fmt in _NEEDS_CONTENT and not (req.content or "").strip():
         raise ExportError(f"content is needed for format '{fmt}': pass the text of the document as Markdown.")
     sources = _known_jobs(conn, req.source_job_ids)
-    with tempfile.TemporaryDirectory(prefix="printinbox-export-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ai-print-knowledge-server-export-") as tmp:
         made, ext, made_format = _build(conn, s, Path(tmp), fmt, title, req, sources)
         stem = re.sub(r"\.[A-Za-z0-9]{1,10}$", "", req.filename) if req.filename else title
         return _store(conn, s, made, safe_filename(stem, ext), title, made_format, sources, req.request,
@@ -174,7 +174,7 @@ def publish_file(conn: sqlite3.Connection, s: Settings, filename: str, data: byt
     ending = re.search(r"\.([A-Za-z0-9]{1,10})$", filename or "")
     ext = ending.group(1).lower() if ending else "bin"
     stem = (filename or "")[: ending.start()] if ending else (filename or "")
-    with tempfile.TemporaryDirectory(prefix="printinbox-export-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ai-print-knowledge-server-export-") as tmp:
         made = Path(tmp) / "file"
         made.write_bytes(data)
         return _store(conn, s, made, safe_filename(stem, ext), " ".join((title or "").split()) or "File", ext,
@@ -612,7 +612,7 @@ def _store(conn, s: Settings, made: Path, filename: str, title: str, fmt: str, s
         shutil.copyfile(made, tmp)
         os.replace(tmp, folder / filename)
         created = _now()
-        # The files are the truth: this note is what `printinbox reindex` reads to list the export again.
+        # The files are the truth: this note is what `ai-print-knowledge-server reindex` reads to list the export again.
         (folder / NOTE_NAME).write_text(json.dumps({
             "id": export_id, "created_at": created, "title": title, "format": fmt, "filename": filename,
             "source_job_ids": sources, "request": request, "created_by": created_by}, indent=2) + "\n")

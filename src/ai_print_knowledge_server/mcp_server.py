@@ -44,7 +44,7 @@ IMAGE_MAX_SIDE = 1568           # px; what a vision model is given
 MAX_BODY_BYTES = 48 * 2**20
 
 INSTRUCTIONS = (
-    "Print Inbox holds every document sent to the household's virtual printer: its text, tables, pictures "
+    "AI Print Knowledge Server holds every document sent to the household's virtual printer: its text, tables, pictures "
     "(each with a description) and the original file. Search before answering a question about something "
     "that was printed, and say where each fact comes from (document name, date, page). To put a picture into "
     "an export, write ![caption](asset://<asset_id>) in the Markdown. Give download_url to the user exactly "
@@ -92,7 +92,7 @@ def build_server(s: Settings, embed_client: EmbedClient | None = None) -> MCPSer
     finally:
         conn.close()
     embedder = embed_client or EmbedClient(s)
-    server = MCPServer("printinbox", instructions=INSTRUCTIONS)
+    server = MCPServer("ai-print-knowledge-server", instructions=INSTRUCTIONS)
 
     @server.tool(description="Find passages, tables and pictures in everything that was printed; use it first for "
                              "any question about a printed document.")

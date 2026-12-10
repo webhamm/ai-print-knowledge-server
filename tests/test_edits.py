@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from printinbox import edits, layout
+from ai_print_knowledge_server import edits, layout
 
 
 def _saved(s, job_id) -> dict:

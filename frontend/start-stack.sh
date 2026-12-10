@@ -1,12 +1,12 @@
 #!/bin/sh
-# Brings the Print Inbox containers up. Run once at login by launchd
-# (local.print-inbox-stack) from the installed copy, beside compose.yaml and .env.
+# Brings the AI Print Knowledge Server containers up. Run once at login by launchd
+# (local.ai-print-knowledge-server-stack) from the installed copy, beside compose.yaml and .env.
 #
-#   PRINTINBOX_PODMAN   podman program (default: podman)
+#   APKS_PODMAN   podman program (default: podman)
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-podman=${PRINTINBOX_PODMAN:-podman}
+podman=${APKS_PODMAN:-podman}
 cd "$here"
 
 # Right after login the VM may still be off. Starting one that already runs

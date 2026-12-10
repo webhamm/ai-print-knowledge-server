@@ -1,6 +1,6 @@
 """Edits outlive what the machine does to a print: reprocess, reindex, re-describing pictures."""
-from printinbox import captions, db, edits, layout, library, ops
-from printinbox.mdblocks import join_marked, split_marked
+from ai_print_knowledge_server import captions, db, edits, layout, library, ops
+from ai_print_knowledge_server.mdblocks import join_marked, split_marked
 
 
 def _figure(conn, job_id) -> tuple[str, int]:

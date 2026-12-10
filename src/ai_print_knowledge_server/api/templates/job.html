@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ job.title or job.job_name or "Untitled" }} · Print Inbox{% endblock %}
+{% block title %}{{ job.title or job.job_name or "Untitled" }} · AI Print Knowledge Server{% endblock %}
 {% block main %}
 {% macro revert(what) %}<form class="revert" method="post" action="/jobs/{{ job.job_id }}/revert"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="base" value="{{ base }}"><button type="submit" class="link">Revert to original</button></form>{% endmacro %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from printinbox import index, inbox, jobs, layout, normalize, pipeline
+from ai_print_knowledge_server import index, inbox, jobs, layout, normalize, pipeline
 
 WORKABLE = jobs.WORKABLE
 
@@ -47,16 +47,16 @@ def test_process_job_writes_everything(s, conn, clients, testpage_pdf):
 
     r = row(conn, job_id)
     assert (r["status"], r["locked_by"], r["error"]) == ("ready", None, None)
-    assert r["title"] == "Print Inbox Check" and r["page_count"] == 1
+    assert r["title"] == "Apks Server Check" and r["page_count"] == 1
     assert r["parse_engine"] == "docling" and r["ocr_used"] == 0
     job_dir = layout.job_dir(s, job_id)
     names = {p.name for p in job_dir.iterdir()}
     assert {"original.pdf", "document.pdf", "document.md", "docling.json", "job.json", "parsed.json", "tables",
             "figures", "pages", "thumbs"} <= names
     assert (job_dir / "document.pdf").read_bytes() == testpage_pdf.read_bytes()
-    assert "PRINT INBOX TEST PAGE 7391" in (job_dir / "document.md").read_text()
+    assert "APKS SERVER TEST PAGE 7391" in (job_dir / "document.md").read_text()
     manifest = jobs.read_manifest(job_dir)
-    assert manifest["title"] == "Print Inbox Check" and manifest["page_count"] == 1
+    assert manifest["title"] == "Apks Server Check" and manifest["page_count"] == 1
     assert {k: v["status"] for k, v in manifest["stages"].items()} == {
         "normalize": "done", "parse": "done", "render": "done", "index": "done"}
     stages = [e["stage"] for e in conn.execute("SELECT stage FROM events WHERE job_id = ? ORDER BY id", (job_id,))]
@@ -106,7 +106,7 @@ def test_duplicate_reuses_parse(s, conn, clients, testpage_pdf, monkeypatch):
 
     assert len(calls) == 1
     assert row(conn, first)["status"] == row(conn, second)["status"] == "ready"
-    assert row(conn, second)["title"] == "Print Inbox Check"
+    assert row(conn, second)["title"] == "Apks Server Check"
     # The same text; each print links to its own copy of the picture.
     assert (layout.job_dir(s, second) / "document.md").read_text() == (
         layout.job_dir(s, first) / "document.md").read_text().replace(first, second)
@@ -139,7 +139,7 @@ def test_encrypted_pdf_fails_with_a_plain_message(s, conn, clients, testpage_pdf
 
 
 def test_fallback_parse_is_ready_degraded(s, conn, clients, testpage_pdf, monkeypatch):
-    from printinbox import parse
+    from ai_print_knowledge_server import parse
 
     monkeypatch.setattr(parse, "_convert_window", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no model")))
     job_id = take_in(conn, s, clients, testpage_pdf)

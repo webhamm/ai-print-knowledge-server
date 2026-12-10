@@ -16,7 +16,7 @@ def offline():
     try:
         import httpx
 
-        from printinbox import embed, vlm
+        from ai_print_knowledge_server import embed, vlm
     except ImportError:          # the host-only front-end tests run without the package
         yield
         return
@@ -45,14 +45,14 @@ def eastern(monkeypatch):
 
 @pytest.fixture
 def s(tmp_path):
-    from printinbox.config import Settings
+    from ai_print_knowledge_server.config import Settings
 
     return Settings(data_dir=tmp_path / "data", db_path=tmp_path / "db" / "index.sqlite")
 
 
 @pytest.fixture
 def conn(s):
-    from printinbox import db
+    from ai_print_knowledge_server import db
 
     c = db.connect(s.db_path)
     db.migrate(c)
@@ -77,7 +77,7 @@ def make_item(s):
             "job_name": job_name,
             "user_name": user_name,
             "content_type": content_type,
-            "spool_path": spool_path or f"/Users/owner/PrintInbox/spool/{ipp_job_id}-untitled.{ext}",
+            "spool_path": spool_path or f"/Users/owner/AIPrintKnowledge/spool/{ipp_job_id}-untitled.{ext}",
             "payload": f"payload.{ext}",
             "size_bytes": len(payload),
         }
@@ -91,7 +91,7 @@ def make_item(s):
 @pytest.fixture
 def clients(s):
     """A client map over a log that does not exist yet: every lookup is unknown."""
-    from printinbox.clientmap import ClientMap
+    from ai_print_knowledge_server.clientmap import ClientMap
 
     return ClientMap(s.data_dir / "logs" / "ippeveprinter.log", s.data_dir / "logs" / "clientmap.json")
 
@@ -107,7 +107,7 @@ def testpage_pdf(tmp_path_factory):
 @pytest.fixture
 def run_worker(s):
     """Run the worker until the inbox and the queue are empty."""
-    from printinbox import worker
+    from ai_print_knowledge_server import worker
 
     def _run():
         worker.run(s, once=True)
@@ -125,8 +125,8 @@ def _read_once(tmp_path_factory):
     page, and a second plain print from someone else."""
     import pdfs
 
-    from printinbox import inbox, worker
-    from printinbox.config import Settings
+    from ai_print_knowledge_server import inbox, worker
+    from ai_print_knowledge_server.config import Settings
 
     root = tmp_path_factory.mktemp("edit-template")
     s = Settings(data_dir=root / "data", db_path=root / "db" / "index.sqlite")
@@ -143,7 +143,7 @@ def _read_once(tmp_path_factory):
 def _copy_library(template, s, conn) -> None:
     import shutil
 
-    from printinbox import db
+    from ai_print_knowledge_server import db
 
     shutil.copytree(template.data_dir, s.data_dir, dirs_exist_ok=True)
     source = db.connect(template.db_path)
@@ -185,7 +185,7 @@ def fake_vision(s):
 
     import httpx
 
-    from printinbox import vlm
+    from ai_print_knowledge_server import vlm
 
     class Fake:
         def __init__(self):
@@ -214,7 +214,7 @@ def fake_vision(s):
 @pytest.fixture
 def ready_job(s, conn):
     """A finished print with no text: a row (title "Machine title", sent by sam) and a job folder."""
-    from printinbox import jobs, layout
+    from ai_print_knowledge_server import jobs, layout
 
     job_id = "20261206T120000Z-0a1b2c3d"
     conn.execute("INSERT INTO jobs(id, job_name, title, user_name, received_at, status, page_count, dir)"

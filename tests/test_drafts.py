@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from printinbox import db, drafts, edits, layout, ops
+from ai_print_knowledge_server import db, drafts, edits, layout, ops
 
 
 def _draft_files(s, job_id):

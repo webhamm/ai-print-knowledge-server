@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 import pdfs
-from printinbox import render
+from ai_print_knowledge_server import render
 
 
 def test_pages_and_thumbs(tmp_path, testpage_pdf):

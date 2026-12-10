@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 import sqlite_vec
 
-from printinbox import db
+from ai_print_knowledge_server import db
 
 JOB = "20261205T153326Z-9f2c41aa"
 OTHER = "20261205T160000Z-00000001"

@@ -1,6 +1,6 @@
 """Blocks → chunks sized for search."""
-from printinbox.chunk import HARD_CHARS, TABLE_CHARS, chunk_blocks
-from printinbox.parse import Block
+from ai_print_knowledge_server.chunk import HARD_CHARS, TABLE_CHARS, chunk_blocks
+from ai_print_knowledge_server.parse import Block
 
 
 def h(level, text, page=1):

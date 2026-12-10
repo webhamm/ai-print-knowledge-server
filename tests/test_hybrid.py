@@ -5,9 +5,9 @@ import httpx
 import pytest
 
 import pdfs
-from printinbox import cli, db, embed, embeddings, index, inbox, worker
-from printinbox.chunk import Chunk
-from printinbox.config import Settings
+from ai_print_knowledge_server import cli, db, embed, embeddings, index, inbox, worker
+from ai_print_knowledge_server.chunk import Chunk
+from ai_print_knowledge_server.config import Settings
 
 A = "20261201T090000Z-0000000a"     # sam's garden plan
 B = "20261203T090000Z-0000000b"     # Alex's boiler manual
@@ -205,8 +205,8 @@ def test_new_chunks_put_the_job_back_in_line(embedded, s4):
 
 
 def test_reembed_resets(embedded, s4, monkeypatch):
-    monkeypatch.setenv("PRINTINBOX_DATA", str(s4.data_dir))
-    monkeypatch.setenv("PRINTINBOX_DB", str(s4.db_path))
+    monkeypatch.setenv("APKS_DATA", str(s4.data_dir))
+    monkeypatch.setenv("APKS_DB", str(s4.db_path))
     monkeypatch.setenv("EMBED_MODEL", "smaller-model")
     monkeypatch.setenv("EMBED_DIM", "3")
     embedded.commit()
@@ -321,7 +321,7 @@ def test_punctuation_only_query_finds_nothing(embedded, s4):
 def test_api_search_is_hybrid_when_it_can_be(embedded, s4):
     from fastapi.testclient import TestClient
 
-    from printinbox.api.app import create_app
+    from ai_print_knowledge_server.api.app import create_app
 
     embedded.commit()
     with_model = TestClient(create_app(s4, embed_client=Embedder(s4).client))
@@ -366,7 +366,7 @@ def test_worker_carries_on_without_the_embedding_model(s4, tmp_path):
 def test_a_chunk_changed_while_it_was_embedded_waits_for_its_new_words(lib, s4):
     """An owner's edit can land while the worker is asking the model: the vector
     made from the old words must not be kept for the new ones."""
-    from printinbox import db as _db
+    from ai_print_knowledge_server import db as _db
 
     model = Embedder(s4)
     answer = model._answer

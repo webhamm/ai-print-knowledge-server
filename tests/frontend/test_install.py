@@ -11,7 +11,7 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 INSTALL = FRONTEND / "install-macos.sh"
 UNINSTALL = FRONTEND / "uninstall-macos.sh"
 RUN = FRONTEND / "run-ipp.sh"
-LABELS = ("local.print-inbox-ipp", "local.print-inbox-stack")
+LABELS = ("local.ai-print-knowledge-server-ipp", "local.ai-print-knowledge-server-stack")
 
 
 @pytest.fixture
@@ -29,11 +29,11 @@ def box(tmp_path):
     podman.chmod(0o755)
     env = {
         "PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"),
-        "PRINTINBOX_INSTALL_DIR": str(tmp_path / "install"),
-        "PRINTINBOX_AGENTS_DIR": str(tmp_path / "agents"),
-        "PRINTINBOX_DATA": str(tmp_path / "data"),
-        "PRINTINBOX_LAUNCHCTL": str(fake),
-        "PRINTINBOX_PODMAN": str(podman),
+        "APKS_INSTALL_DIR": str(tmp_path / "install"),
+        "APKS_AGENTS_DIR": str(tmp_path / "agents"),
+        "APKS_DATA": str(tmp_path / "data"),
+        "APKS_LAUNCHCTL": str(fake),
+        "APKS_PODMAN": str(podman),
     }
     (tmp_path / "home").mkdir()
 
@@ -56,6 +56,19 @@ def test_dry_run_shows_the_plan_and_changes_nothing(box):
     assert "launchctl bootstrap" in result.stdout
     assert str(box.install) in result.stdout
     assert not box.install.exists() and not box.agents.exists() and box.calls() == []
+
+
+def test_installer_reads_an_old_settings_file(box):
+    # install dir .env holds only an old-name key: the dry-run plan still names that folder.
+    # The environment must not already name a data folder, or it would win over the file.
+    del box.env["APKS_DATA"]
+    old_data = box.install.parent / "olddata"
+    old_data.mkdir(parents=True, exist_ok=True)
+    box.install.mkdir(exist_ok=True)
+    (box.install / ".env").write_text(f"PRINTINBOX_DATA={old_data}\n")
+    plan = box(INSTALL, "--dry-run")
+    assert plan.returncode == 0, plan.stderr
+    assert str(old_data) in plan.stdout
 
 
 def test_answering_no_changes_nothing(box):
@@ -82,12 +95,12 @@ def test_yes_installs_files_and_loads_both_agents(box):
         agent = plistlib.loads((box.agents / f"{label}.plist").read_bytes())
         assert agent["Label"] == label
         assert agent["ProgramArguments"][1].startswith(str(box.install))
-    ipp = plistlib.loads((box.agents / "local.print-inbox-ipp.plist").read_bytes())
-    assert ipp["EnvironmentVariables"]["PRINTINBOX_DATA"] == str(box.data)
+    ipp = plistlib.loads((box.agents / "local.ai-print-knowledge-server-ipp.plist").read_bytes())
+    assert ipp["EnvironmentVariables"]["APKS_DATA"] == str(box.data)
     boots = [c for c in box.calls() if c.startswith("bootstrap")]
     assert len(boots) == 2
     assert all(c.split()[1] == f"gui/{os.getuid()}" for c in boots)
-    assert f"PRINTINBOX_DATA={box.data}" in (box.install / ".env").read_text()
+    assert f"APKS_DATA={box.data}" in (box.install / ".env").read_text()
 
 
 def test_yes_flag_skips_the_question(box):
@@ -98,7 +111,7 @@ def test_yes_flag_skips_the_question(box):
 
 def test_existing_settings_file_is_kept(box):
     box.install.mkdir()
-    (box.install / ".env").write_text("PRINTINBOX_NAME=Study Printer\nPORTAL_PASSWORD=keep-me\n")
+    (box.install / ".env").write_text("APKS_NAME=Study Printer\nPORTAL_PASSWORD=keep-me\n")
     assert box(INSTALL, "--yes").returncode == 0
     text = (box.install / ".env").read_text()
     assert "PORTAL_PASSWORD=keep-me" in text and "Study Printer" in text
@@ -106,7 +119,7 @@ def test_existing_settings_file_is_kept(box):
 
 def test_a_new_install_gets_a_portal_address_other_devices_can_open(box):
     # "localhost" in a download link means the phone or laptop that opens it, not this computer.
-    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    box.env["APKS_LOCAL_NAME"] = "study-mac"
     plan = box(INSTALL, "--dry-run")
     assert "http://study-mac.local:8630" in plan.stdout and not box.install.exists()
     assert box(INSTALL, "--yes").returncode == 0
@@ -115,7 +128,7 @@ def test_a_new_install_gets_a_portal_address_other_devices_can_open(box):
 
 
 def test_settings_without_a_portal_address_get_one(box):
-    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    box.env["APKS_LOCAL_NAME"] = "study-mac"
     box.install.mkdir()
     (box.install / ".env").write_text("PORTAL_PASSWORD=keep-me\n# PORTAL_BASE_URL=http://localhost:8630\n")
     assert box(INSTALL, "--yes").returncode == 0
@@ -124,7 +137,7 @@ def test_settings_without_a_portal_address_get_one(box):
 
 
 def test_a_portal_address_already_chosen_is_kept(box):
-    box.env["PRINTINBOX_LOCAL_NAME"] = "study-mac"
+    box.env["APKS_LOCAL_NAME"] = "study-mac"
     box.install.mkdir()
     (box.install / ".env").write_text("PORTAL_BASE_URL=http://10.0.0.5:8630\n")
     plan = box(INSTALL, "--dry-run")
@@ -135,7 +148,7 @@ def test_a_portal_address_already_chosen_is_kept(box):
 
 
 def test_a_computer_name_that_is_not_a_plain_name_is_not_written(box):
-    box.env["PRINTINBOX_LOCAL_NAME"] = "bad name; rm -rf"
+    box.env["APKS_LOCAL_NAME"] = "bad name; rm -rf"
     assert box(INSTALL, "--yes").returncode == 0
     assert "\nPORTAL_BASE_URL=" not in "\n" + (box.install / ".env").read_text()
 
@@ -143,7 +156,7 @@ def test_a_computer_name_that_is_not_a_plain_name_is_not_written(box):
 def test_a_new_install_keeps_this_computers_time_zone(box):
     # Without it the containers run on UTC: Hermes would give every time some
     # hours off, and "today" would end in the early evening.
-    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    box.env["APKS_TZ"] = "America/Chicago"
     plan = box(INSTALL, "--dry-run")
     assert "America/Chicago" in plan.stdout and not box.install.exists()
     assert box(INSTALL, "--yes").returncode == 0
@@ -151,7 +164,7 @@ def test_a_new_install_keeps_this_computers_time_zone(box):
 
 
 def test_settings_without_a_time_zone_get_one(box):
-    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    box.env["APKS_TZ"] = "America/Chicago"
     box.install.mkdir()
     (box.install / ".env").write_text("PORTAL_PASSWORD=keep-me\n# TZ=UTC\n")
     assert box(INSTALL, "--yes").returncode == 0
@@ -160,7 +173,7 @@ def test_settings_without_a_time_zone_get_one(box):
 
 
 def test_a_time_zone_already_chosen_is_kept(box):
-    box.env["PRINTINBOX_TZ"] = "America/Chicago"
+    box.env["APKS_TZ"] = "America/Chicago"
     box.install.mkdir()
     (box.install / ".env").write_text("TZ=Europe/Berlin\n")
     plan = box(INSTALL, "--dry-run")
@@ -172,7 +185,7 @@ def test_a_time_zone_already_chosen_is_kept(box):
 
 @pytest.mark.parametrize("zone", ["bad zone; rm -rf", "../../etc/passwd", "$(id)"])
 def test_a_time_zone_that_is_not_a_plain_zone_name_is_not_written(box, zone):
-    box.env["PRINTINBOX_TZ"] = zone
+    box.env["APKS_TZ"] = zone
     assert box(INSTALL, "--yes").returncode == 0
     assert "\nTZ=" not in "\n" + (box.install / ".env").read_text()
 
@@ -210,10 +223,10 @@ def test_installed_stack_script_starts_containers_without_building(box):
 
 def test_paths_with_xml_characters_still_make_a_valid_plist(box, tmp_path):
     odd = tmp_path / "R&D <docs>"
-    box.env["PRINTINBOX_DATA"] = str(odd)
+    box.env["APKS_DATA"] = str(odd)
     assert box(INSTALL, "--yes").returncode == 0
-    agent = plistlib.loads((box.agents / "local.print-inbox-ipp.plist").read_bytes())
-    assert agent["EnvironmentVariables"]["PRINTINBOX_DATA"] == str(odd)
+    agent = plistlib.loads((box.agents / "local.ai-print-knowledge-server-ipp.plist").read_bytes())
+    assert agent["EnvironmentVariables"]["APKS_DATA"] == str(odd)
 
 
 def test_uninstall_asks_first(box):
@@ -222,7 +235,7 @@ def test_uninstall_asks_first(box):
     result = box(UNINSTALL, answer="n\n")
     assert result.returncode == 1
     assert len(box.calls()) == before
-    assert (box.agents / "local.print-inbox-ipp.plist").exists()
+    assert (box.agents / "local.ai-print-knowledge-server-ipp.plist").exists()
 
 
 def _fake_printer(tmp_path):
@@ -247,6 +260,7 @@ def _run_copy(tmp_path, settings: str, **extra):
 
 
 def test_run_ipp_reads_the_settings_file_beside_it(tmp_path):
+    # an old settings file (PRINTINBOX_ keys) is still read
     data = tmp_path / "docs"
     args = _run_copy(tmp_path, f'# comment\nPRINTINBOX_DATA={data}\nPRINTINBOX_PORT=9631\n'
                                'PRINTINBOX_NAME="Study Printer"\nPORTAL_PASSWORD=not-for-the-printer\n')
@@ -257,18 +271,18 @@ def test_run_ipp_reads_the_settings_file_beside_it(tmp_path):
 
 
 def test_run_ipp_expands_home_in_the_data_path(tmp_path):
-    args = _run_copy(tmp_path, "PRINTINBOX_DATA=~/Prints\n")
+    args = _run_copy(tmp_path, "APKS_DATA=~/Prints\n")
     assert args[args.index("-d") + 1] == f"{tmp_path}/Prints/spool"
 
 
 def test_environment_wins_over_the_settings_file(tmp_path):
-    args = _run_copy(tmp_path, "PRINTINBOX_PORT=9631\n", PRINTINBOX_PORT="7001",
-                     PRINTINBOX_DATA=str(tmp_path / "d"))
+    args = _run_copy(tmp_path, "APKS_PORT=9631\n", APKS_PORT="7001",
+                     APKS_DATA=str(tmp_path / "d"))
     assert args[args.index("-p") + 1] == "7001"
 
 
 def test_settings_file_cannot_run_commands(tmp_path):
     marker = tmp_path / "pwned"
-    args = _run_copy(tmp_path, f"PRINTINBOX_NAME=$(touch {marker})\nPRINTINBOX_DATA={tmp_path}/d\n")
+    args = _run_copy(tmp_path, f"APKS_NAME=$(touch {marker})\nAPKS_DATA={tmp_path}/d\n")
     assert not marker.exists()
     assert args[-1] == f"$(touch {marker})"

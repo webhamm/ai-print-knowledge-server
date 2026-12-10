@@ -154,7 +154,7 @@ def test_quick_export_from_the_job_page(lib):
     export_id = r.headers["location"].rsplit("/", 1)[1]
     one = lib.client.get(f"/api/v1/exports/{export_id}").json()
     assert one["created_by"] == "portal" and one["source_job_ids"] == [lib.job_id] and one["format"] == "docx"
-    assert one["title"] == "Print Inbox Check"
+    assert one["title"] == "Apks Server Check"
 
     assert lib.client.post(f"/jobs/{lib.job_id}/export", data={"format": "xyz"}).status_code == 400
     assert lib.client.post("/jobs/20200101T000000Z-00000000/export", data={"format": "pdf"}).status_code == 404

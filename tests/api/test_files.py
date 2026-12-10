@@ -45,7 +45,7 @@ def test_row_pointing_outside_the_library_is_not_served(fresh, add_job_row, tmp_
 
 
 def test_failed_job_original_is_still_downloadable(fresh, tmp_path):
-    from printinbox import inbox, worker
+    from ai_print_knowledge_server import inbox, worker
 
     s, client = fresh()
     junk = tmp_path / "junk.pdf"

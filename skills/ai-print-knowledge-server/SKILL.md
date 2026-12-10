@@ -1,15 +1,15 @@
 ---
-name: print-inbox
-description: Use when the user asks about documents they printed, the print inbox, or wants a file made from printed documents.
+name: ai-print-knowledge-server
+description: Use when the user asks about documents they printed, the household's virtual printer, or wants a file made from printed documents.
 version: 1.1.0
 metadata:
   hermes:
     tags: [documents, printing, search, export]
     category: productivity
 ---
-# Print Inbox
+# AI Print Knowledge Server
 
-Everything sent to the "Print Inbox" printer is kept in a searchable library: the text, the tables, the pictures (each with a description) and the original file. The `printinbox` MCP server gives you thirteen tools for it. You can add tags, notes and fields, and correct a print's text, here or in the portal. If the tools are missing, the server is not registered or not running: say so, and do not guess at what was printed.
+Everything sent to the household's virtual printer is kept in a searchable library: the text, the tables, the pictures (each with a description) and the original file. The `ai-print-knowledge-server` MCP server gives you thirteen tools for it. You can add tags, notes and fields, and correct a print's text, here or in the portal. If the tools are missing, the server is not registered or not running: say so, and do not guess at what was printed.
 
 ## When to Use
 

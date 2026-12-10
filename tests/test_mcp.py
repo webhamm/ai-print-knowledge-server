@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from PIL import Image
 
-from printinbox import db, inbox, layout, library, mcp_server, worker
-from printinbox.api.app import create_app
-from printinbox.config import Settings
+from ai_print_knowledge_server import db, inbox, layout, library, mcp_server, worker
+from ai_print_knowledge_server.api.app import create_app
+from ai_print_knowledge_server.config import Settings
 
 BASE = "http://printhost.local:8630"
 TOOLS = {"search_prints", "list_prints", "get_print", "get_asset", "create_export", "export_print", "publish_file",
@@ -79,7 +79,7 @@ def tools_of(server) -> dict:
 def test_tool_names(lib):
     tools = tools_of(lib.server)
     assert set(tools) == TOOLS
-    assert lib.server.name == "printinbox"
+    assert lib.server.name == "ai-print-knowledge-server"
     for tool in tools.values():
         text = (tool.description or "").strip()
         assert text and len(text) < 400 and text.endswith("."), tool.name
@@ -219,7 +219,7 @@ def test_get_print_paginates(lib):
     assert "asset://" in document and len(document) > 300
     first = lib.ok("get_print", job_id=lib.job_id, max_chars=200)
     assert set(first) == {"metadata", "markdown", "assets", "next_cursor"}
-    assert first["metadata"]["job_id"] == lib.job_id and first["metadata"]["title"] == "Print Inbox Check"
+    assert first["metadata"]["job_id"] == lib.job_id and first["metadata"]["title"] == "Apks Server Check"
     assert first["metadata"]["user"] == "sam" and first["metadata"]["pages"] == 1
     assert "events" not in first["metadata"], "the history is not what a model reads a document for"
     kinds = {a["kind"]: a for a in first["assets"]}
@@ -326,7 +326,7 @@ def test_create_export_errors_are_short_messages(lib):
 
 def test_export_print_tool(lib):
     made = lib.ok("export_print", job_id=lib.job_id, format="pdf")
-    assert set(made) == EXPORT_KEYS and made["filename"] == "print-inbox-check.pdf"
+    assert set(made) == EXPORT_KEYS and made["filename"] == "apks-server-check.pdf"
     assert lib.download(made).content.startswith(b"%PDF")
     bundle = lib.ok("export_print", job_id=lib.job_id, format="zip", include_assets="all", include_originals=True)
     assert bundle["format"] == "zip" and lib.download(bundle).content[:2] == b"PK"
@@ -365,8 +365,8 @@ def test_unknown_job_message(lib):
 def test_a_print_that_is_not_read_yet_says_so(lib, tmp_path):
     waiting = inbox.submit(lib.s, lib.s.data_dir / "jobs" / lib.job_id[:4] / lib.job_id[4:6] / lib.job_id
                            / "original.pdf", job_name="later.pdf", user_name="sam")
-    from printinbox import db
-    from printinbox.clientmap import ClientMap
+    from ai_print_knowledge_server import db
+    from ai_print_knowledge_server.clientmap import ClientMap
 
     conn = db.connect(lib.s.db_path)
     try:
@@ -407,7 +407,7 @@ INITIALIZE = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
 def test_http_endpoint_answers_on_this_machine_only(lib):
     with TestClient(mcp_server.http_app(lib.s), base_url="http://127.0.0.1:8632") as client:
         answer = client.post("/mcp", json=INITIALIZE, headers=ACCEPT)
-        assert answer.status_code == 200 and answer.json()["result"]["serverInfo"]["name"] == "printinbox"
+        assert answer.status_code == 200 and answer.json()["result"]["serverInfo"]["name"] == "ai-print-knowledge-server"
         assert client.post("/mcp", json=INITIALIZE, headers={**ACCEPT, "Host": "localhost:8632"}).status_code == 200
         # Reached by another name (another device on the network, or a web page's DNS trick): refused.
         assert client.post("/mcp", json=INITIALIZE, headers={**ACCEPT, "Host": "192.168.1.50:8632"}).status_code == 421
@@ -432,7 +432,7 @@ def test_http_endpoint_takes_a_file_of_a_few_megabytes(lib):
 
 
 def test_serve_command_has_an_mcp_port():
-    from printinbox import cli
+    from ai_print_knowledge_server import cli
 
     args = cli.build_parser().parse_args(["serve"])
     assert args.port == 8630 and args.mcp_port == 8632

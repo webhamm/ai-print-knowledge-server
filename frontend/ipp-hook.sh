@@ -1,11 +1,11 @@
 #!/bin/sh
-# Print Inbox job hook, run by `ippeveprinter -c` once per printed document.
+# AI Print Knowledge Server job hook, run by `ippeveprinter -c` once per printed document.
 #
 #   argv[1]   spool file written by ippeveprinter
 #   env       CONTENT_TYPE, IPP_JOB_ID, IPP_JOB_UUID, IPP_JOB_NAME,
 #             IPP_JOB_ORIGINATING_USER_NAME, IPP_DATE_TIME_AT_CREATION
 #
-# Result: $PRINTINBOX_DATA/inbox/<id>/payload.<ext> and meta.json.
+# Result: $APKS_DATA/inbox/<id>/payload.<ext> and meta.json.
 # The folder appears by one rename, so the worker never sees half a job.
 # This must stay tiny and fast: the printer is busy while it runs.
 set -eu
@@ -16,7 +16,7 @@ if [ -z "$spool" ] || [ ! -f "$spool" ]; then
     exit 1
 fi
 
-data=${PRINTINBOX_DATA:-}
+data=${APKS_DATA:-}
 if [ -z "$data" ]; then
     # ippeveprinter writes to <data>/spool/<file>
     data=$(dirname "$(dirname "$spool")")

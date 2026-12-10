@@ -1,5 +1,5 @@
 #!/bin/sh
-# Removes the two Print Inbox login services from macOS and stops the
+# Removes the two AI Print Knowledge Server login services from macOS and stops the
 # containers. Printed documents, settings and the search index are kept.
 #
 #   uninstall-macos.sh             show the plan, ask, then remove
@@ -9,12 +9,12 @@
 # Environment: the same optional names as install-macos.sh.
 set -eu
 
-install_dir=${PRINTINBOX_INSTALL_DIR:-$HOME/.print-inbox}
-agents_dir=${PRINTINBOX_AGENTS_DIR:-$HOME/Library/LaunchAgents}
-launchctl=${PRINTINBOX_LAUNCHCTL:-launchctl}
-podman=${PRINTINBOX_PODMAN:-podman}
+install_dir=${APKS_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}
+agents_dir=${APKS_AGENTS_DIR:-$HOME/Library/LaunchAgents}
+launchctl=${APKS_LAUNCHCTL:-launchctl}
+podman=${APKS_PODMAN:-podman}
 domain="gui/$(id -u)"
-labels="local.print-inbox-ipp local.print-inbox-stack"
+labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
 
 mode=ask
 for arg in "$@"; do
@@ -26,14 +26,15 @@ for arg in "$@"; do
     esac
 done
 
-data=${PRINTINBOX_DATA:-}
+data=${APKS_DATA:-${PRINTINBOX_DATA:-}}
 if [ -z "$data" ] && [ -f "$install_dir/.env" ]; then
-    data=$(sed -n 's/^PRINTINBOX_DATA=//p' "$install_dir/.env" | tail -1)
+    data=$(sed -n 's/^APKS_DATA=//p' "$install_dir/.env" | tail -1)
+    [ -n "$data" ] || data=$(sed -n 's/^PRINTINBOX_DATA=//p' "$install_dir/.env" | tail -1)
 fi
-[ -n "$data" ] || data="$HOME/PrintInbox"
+[ -n "$data" ] || data="$HOME/AIPrintKnowledge"
 
 cat <<EOF
-Print Inbox: remove the login services
+AI Print Knowledge Server: remove the login services
 
 This will:
 
@@ -51,7 +52,7 @@ cat <<EOF
 Kept, untouched:
   $data   every printed document
   $install_dir   settings and script copies
-  the podman volumes printinbox-db and printinbox-models
+  the podman volumes ai-print-knowledge-server-db and ai-print-knowledge-server-models
 
 EOF
 

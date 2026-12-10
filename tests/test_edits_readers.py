@@ -1,7 +1,7 @@
 """Listings, search, pictures and exports show the edited version of a print."""
 import zipfile
 
-from printinbox import edits, export, library
+from ai_print_knowledge_server import edits, export, library
 
 
 def test_list_and_search_by_tag(s, conn, two_processed_jobs):

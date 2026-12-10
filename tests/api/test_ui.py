@@ -5,7 +5,7 @@ P = "20261205T110000Z-000000aa"
 def test_index_lists_job(lib):
     r = lib.client.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert "Print Inbox Check" in r.text                      # title from the document
+    assert "Apks Server Check" in r.text                      # title from the document
     assert "Microsoft Word - orders.docx" in r.text           # raw job name
     assert "sam" in r.text
     assert 'class="badge badge-ready"' in r.text
@@ -31,7 +31,7 @@ def test_empty_library_explains_what_to_do(fresh):
 def test_job_page(lib):
     r = lib.client.get(f"/jobs/{lib.job_id}")
     assert r.status_code == 200
-    assert "Print Inbox Check" in r.text and "PRINT INBOX TEST PAGE 7391" in r.text
+    assert "Apks Server Check" in r.text and "APKS SERVER TEST PAGE 7391" in r.text
     assert "<table>" in r.text and "<td>Gasket</td>" in r.text          # Markdown rendered
     assert f"/files/jobs/{lib.job_id}/original" in r.text
     assert f"/files/jobs/{lib.job_id}/document.pdf" in r.text
@@ -55,7 +55,7 @@ def test_names_from_clients_are_escaped(fresh, add_job_row):
 
 
 def test_markdown_html_is_not_passed_through(fresh, tmp_path):
-    from printinbox import inbox, worker
+    from ai_print_knowledge_server import inbox, worker
     import pdfs
 
     s, client = fresh()
@@ -71,7 +71,7 @@ def test_markdown_html_is_not_passed_through(fresh, tmp_path):
 def test_search_page(lib):
     r = lib.client.get("/search", params={"q": "7391"})
     assert r.status_code == 200
-    assert "Print Inbox Check" in r.text and f'href="/jobs/{lib.job_id}' in r.text and "7391" in r.text
+    assert "Apks Server Check" in r.text and f'href="/jobs/{lib.job_id}' in r.text and "7391" in r.text
     assert "No matches" in lib.client.get("/search", params={"q": "zebra-unicorn"}).text
     assert lib.client.get("/search").status_code == 200
 
@@ -100,7 +100,7 @@ def test_unfinished_job_polls(fresh, add_job_row):
 
 
 def test_parse_progress_is_shown(fresh, add_job_row):
-    from printinbox import jobs, layout
+    from ai_print_knowledge_server import jobs, layout
 
     s, client = fresh()
     add_job_row(s, P, status="parsing")

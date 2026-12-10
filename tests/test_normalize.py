@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 import rasters
-from printinbox import normalize, raster
+from ai_print_knowledge_server import normalize, raster
 
 FIX = Path(__file__).parent / "fixtures" / "raster"
 

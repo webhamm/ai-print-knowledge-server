@@ -63,7 +63,7 @@ def normalize(original: Path, content_type: str, out_pdf: Path) -> NormalizeResu
     if kind == "jpeg":
         _jpeg_to_pdf(original, out_pdf)
         return NormalizeResult(1, True)
-    raise UnsupportedFormat(f"Documents of type {content_type} cannot be read by Print Inbox.")
+    raise UnsupportedFormat(f"Documents of type {content_type} cannot be read by AI Print Knowledge Server.")
 
 
 def _tmp(out_pdf: Path, suffix: str) -> Path:

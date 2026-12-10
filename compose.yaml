@@ -1,4 +1,4 @@
-# Print Inbox: one image, two services.
+# AI Print Knowledge Server: one image, two services.
 #
 # The printer itself (ippeveprinter) runs on the host, because it has to be
 # seen on the local network: launchd on macOS (frontend/install-macos.sh), or
@@ -8,16 +8,16 @@
 #   podman compose --profile linux-host up -d --build    Linux, with the printer
 #
 # Settings come from a `.env` file beside this one; see .env.example.
-name: printinbox
+name: ai-print-knowledge-server
 
-# PRINTINBOX_DATA is deliberately not set here. It names the folder on the
+# APKS_DATA is deliberately not set here. It names the folder on the
 # host (see the volumes); inside the containers the image fixes it to /data.
 # podman-compose substitutes a service's own environment into its volume
 # lines, so naming it here would mount /data from the VM instead of the folder.
 x-environment: &environment
-  PRINTINBOX_DB: /var/lib/printinbox/index.sqlite
-  PRINTINBOX_PORT: ${PRINTINBOX_PORT:-8631}
-  PRINTINBOX_NAME: ${PRINTINBOX_NAME:-Hermes Print Inbox}
+  APKS_DB: /var/lib/ai-print-knowledge-server/index.sqlite
+  APKS_PORT: ${APKS_PORT:-8631}
+  APKS_NAME: ${APKS_NAME:-AI Knowledge}
   PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:8630}
   PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
   PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-}
@@ -36,26 +36,26 @@ x-environment: &environment
 
 services:
   worker:
-    image: localhost/printinbox:local
+    image: localhost/ai-print-knowledge-server:local
     build:
       context: .
       dockerfile: Containerfile
-    command: ["printinbox", "worker"]
+    command: ["ai-print-knowledge-server", "worker"]
     restart: unless-stopped
     environment: *environment
     volumes:
-      - ${PRINTINBOX_DATA:-~/PrintInbox}:/data
-      - printinbox-db:/var/lib/printinbox
-      - printinbox-models:/models
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
+      - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
+      - ai-print-knowledge-server-models:/models
     mem_limit: 6g
     cpus: 4
 
   api:
-    image: localhost/printinbox:local
+    image: localhost/ai-print-knowledge-server:local
     build:
       context: .
       dockerfile: Containerfile
-    command: ["printinbox", "serve"]
+    command: ["ai-print-knowledge-server", "serve"]
     restart: unless-stopped
     environment: *environment
     ports:
@@ -64,8 +64,8 @@ services:
       # MCP endpoint for Hermes: this machine only.
       - "127.0.0.1:8632:8632"
     volumes:
-      - ${PRINTINBOX_DATA:-~/PrintInbox}:/data
-      - printinbox-db:/var/lib/printinbox
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
+      - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8630/healthz', timeout=3)"]
@@ -78,26 +78,26 @@ services:
   # itself through the host's Avahi. On macOS launchd runs the same script.
   ipp:
     profiles: ["linux-host"]
-    image: localhost/printinbox-ipp:local
+    image: localhost/ai-print-knowledge-server-ipp:local
     build:
       context: frontend
       dockerfile: Containerfile
-    command: ["/opt/print-inbox/run-ipp.sh"]
+    command: ["/opt/ai-print-knowledge-server/run-ipp.sh"]
     restart: unless-stopped
     network_mode: host
     environment:
-      PRINTINBOX_PORT: ${PRINTINBOX_PORT:-8631}
-      PRINTINBOX_NAME: ${PRINTINBOX_NAME:-Hermes Print Inbox}
+      APKS_PORT: ${APKS_PORT:-8631}
+      APKS_NAME: ${APKS_NAME:-AI Knowledge}
     volumes:
-      - ${PRINTINBOX_DATA:-~/PrintInbox}:/data
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
       - /run/avahi-daemon/socket:/run/avahi-daemon/socket
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
 
 volumes:
   # index.sqlite. A named volume, not the bind mount: SQLite's WAL locking
   # needs both services to see the file through the same kernel.
-  printinbox-db:
-    name: printinbox-db
+  ai-print-knowledge-server-db:
+    name: ai-print-knowledge-server-db
   # Docling's model cache, so a rebuild does not download the models again.
-  printinbox-models:
-    name: printinbox-models
+  ai-print-knowledge-server-models:
+    name: ai-print-knowledge-server-models

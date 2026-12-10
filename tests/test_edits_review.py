@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from printinbox import drafts, edits, layout, mcp_server
-from printinbox.mdblocks import join_marked, split_marked
+from ai_print_knowledge_server import drafts, edits, layout, mcp_server
+from ai_print_knowledge_server.mdblocks import join_marked, split_marked
 
 
 def _figure(conn, job_id) -> tuple[str, int]:

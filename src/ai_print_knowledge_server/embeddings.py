@@ -1,6 +1,6 @@
 """Turning chunks into vectors, a batch at a time, so search can match by
 meaning. A chunk with `embed_status` `pending` waits its turn; the vectors
-live in `chunks_vec` and can always be made again (`printinbox reembed`)."""
+live in `chunks_vec` and can always be made again (`ai-print-knowledge-server reembed`)."""
 from __future__ import annotations
 
 import logging
@@ -37,7 +37,7 @@ def run_once(conn: sqlite3.Connection, s: Settings, client: EmbedClient, *, batc
         _note(conn, False)
         raise DimensionMismatch(
             f"the index holds vectors from {built_with} but the settings name {s.embed_model}; "
-            "run `printinbox reembed` to embed everything again with the new model")
+            "run `ai-print-knowledge-server reembed` to embed everything again with the new model")
     try:
         vectors = _embed(client, rows)
         if all(vector is None for vector in vectors):
@@ -51,7 +51,7 @@ def run_once(conn: sqlite3.Connection, s: Settings, client: EmbedClient, *, batc
         _note(conn, False)
         raise DimensionMismatch(
             f"the embedding model returned {sorted(sizes - {size})[0]} numbers per text and the index is built for "
-            f"{size}; set EMBED_DIM to match the model and run `printinbox reembed`")
+            f"{size}; set EMBED_DIM to match the model and run `ai-print-knowledge-server reembed`")
     done = 0
     for row, vector in zip(rows, vectors):
         if vector is None:

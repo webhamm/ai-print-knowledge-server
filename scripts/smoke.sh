@@ -10,13 +10,13 @@
 #   IPP_URL            printer address      (default ipp://localhost:8631/ipp/print)
 #   PORTAL_PASSWORD    view password, when the portal has one
 #   SMOKE_TIMEOUT      seconds to wait      (default 120)
-#   PRINTINBOX_IMAGE   image used to make the test page (default localhost/printinbox:local)
+#   APKS_IMAGE   image used to make the test page (default localhost/ai-print-knowledge-server:local)
 set -eu
 
 portal=${PORTAL_URL:-http://localhost:8630}
 ipp=${IPP_URL:-ipp://localhost:8631/ipp/print}
 timeout=${SMOKE_TIMEOUT:-120}
-image=${PRINTINBOX_IMAGE:-localhost/printinbox:local}
+image=${APKS_IMAGE:-localhost/ai-print-knowledge-server:local}
 via=ipp
 case "${1:-}" in
     "") ;;
@@ -25,12 +25,12 @@ case "${1:-}" in
     *) echo "smoke: unknown option: $1" >&2; exit 2 ;;
 esac
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/printinbox-smoke.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ai-print-knowledge-server-smoke.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 # A word no other document contains, so the search below finds this page only.
 marker="pismoke$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-page="$tmp/print-inbox-smoke.pdf"
+page="$tmp/ai-print-knowledge-server-smoke.pdf"
 
 # curl settings in a private file, so a password never shows in the process list.
 : > "$tmp/curlrc"
@@ -55,7 +55,7 @@ import sys
 from weasyprint import HTML
 
 HTML(string=f"""<html><body style="font: 14pt sans-serif">
-<h1>Print Inbox smoke test</h1>
+<h1>AI Print Knowledge Server smoke test</h1>
 <p>Smoke test page 7391. If you can read this in the portal, printing,
 reading and search all work. Marker: {os.environ["MARKER"]}.</p>
 </body></html>""").write_pdf(sys.stdout.buffer)
@@ -68,14 +68,14 @@ fi
 if [ "$via" = ipp ]; then
     cat > "$tmp/print.test" <<'EOF'
 {
-    NAME "Print Inbox smoke test"
+    NAME "AI Print Knowledge Server smoke test"
     OPERATION Print-Job
     GROUP operation-attributes-tag
     ATTR charset attributes-charset utf-8
     ATTR language attributes-natural-language en
     ATTR uri printer-uri $uri
     ATTR name requesting-user-name smoke-test
-    ATTR name job-name "Print Inbox smoke test"
+    ATTR name job-name "AI Print Knowledge Server smoke test"
     ATTR mimeMediaType document-format application/pdf
     FILE $filename
     STATUS successful-ok
@@ -88,7 +88,7 @@ EOF
     echo "Printed to $ipp"
 else
     api -o /dev/null -F "file=@$page;type=application/pdf" \
-        --form-string "name=Print Inbox smoke test" --form-string "user=smoke-test" \
+        --form-string "name=AI Print Knowledge Server smoke test" --form-string "user=smoke-test" \
         "$portal/api/v1/jobs"
     echo "Uploaded to $portal"
 fi

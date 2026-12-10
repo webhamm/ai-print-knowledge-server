@@ -1,8 +1,8 @@
 """Storing chunks and finding them again by keyword."""
 import pytest
 
-from printinbox import index
-from printinbox.chunk import Chunk
+from ai_print_knowledge_server import index
+from ai_print_knowledge_server.chunk import Chunk
 
 A = "20261201T090000Z-0000000a"
 B = "20261203T090000Z-0000000b"

@@ -15,8 +15,8 @@ TESTPAGE_HTML = """
   th, td { border: 1px solid #000; padding: 6px 14px; text-align: left }
   img { display: block; width: 12cm; margin: 1em 0 }
 </style></head><body>
-<h1>Print Inbox Check</h1>
-<p>PRINT INBOX TEST PAGE 7391. This page is used to check that printed text
+<h1>Apks Server Check</h1>
+<p>APKS SERVER TEST PAGE 7391. This page is used to check that printed text
 is captured exactly and can be found again by searching for its words.</p>
 <img src="CHART_SRC" alt="">
 <h2>Order summary</h2>

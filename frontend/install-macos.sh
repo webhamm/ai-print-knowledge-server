@@ -1,8 +1,8 @@
 #!/bin/sh
-# Installs the two Print Inbox login services on macOS:
+# Installs the two AI Print Knowledge Server login services on macOS:
 #
-#   local.print-inbox-ipp     the printer (ippeveprinter), kept running
-#   local.print-inbox-stack   starts the containers at login
+#   local.ai-print-knowledge-server-ipp     the printer (ippeveprinter), kept running
+#   local.ai-print-knowledge-server-stack   starts the containers at login
 #
 # It shows what it will do and asks before it changes anything.
 #
@@ -14,22 +14,22 @@
 # allowed to read ~/Documents, and a checkout can move.
 #
 # Environment (all optional):
-#   PRINTINBOX_DATA          documents folder   (default: from .env, else ~/PrintInbox)
-#   PRINTINBOX_INSTALL_DIR   installed copies   (default ~/.print-inbox)
-#   PRINTINBOX_AGENTS_DIR    launch agents      (default ~/Library/LaunchAgents)
-#   PRINTINBOX_TZ            time zone          (default: from .env, else this computer's)
-#   PRINTINBOX_LAUNCHCTL, PRINTINBOX_PODMAN     programs to call (for tests)
+#   APKS_DATA          documents folder   (default: from .env, else ~/AIPrintKnowledge)
+#   APKS_INSTALL_DIR   installed copies   (default ~/.ai-print-knowledge-server)
+#   APKS_AGENTS_DIR    launch agents      (default ~/Library/LaunchAgents)
+#   APKS_TZ            time zone          (default: from .env, else this computer's)
+#   APKS_LAUNCHCTL, APKS_PODMAN     programs to call (for tests)
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 project=$(dirname "$here")
-install_dir=${PRINTINBOX_INSTALL_DIR:-$HOME/.print-inbox}
-agents_dir=${PRINTINBOX_AGENTS_DIR:-$HOME/Library/LaunchAgents}
-launchctl=${PRINTINBOX_LAUNCHCTL:-launchctl}
-podman=${PRINTINBOX_PODMAN:-podman}
+install_dir=${APKS_INSTALL_DIR:-$HOME/.ai-print-knowledge-server}
+agents_dir=${APKS_AGENTS_DIR:-$HOME/Library/LaunchAgents}
+launchctl=${APKS_LAUNCHCTL:-launchctl}
+podman=${APKS_PODMAN:-podman}
 domain="gui/$(id -u)"
-labels="local.print-inbox-ipp local.print-inbox-stack"
-image=localhost/printinbox:local
+labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
+image=localhost/ai-print-knowledge-server:local
 agent_path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 mode=ask
@@ -43,24 +43,33 @@ for arg in "$@"; do
 done
 
 # Last uncommented KEY=value in a settings file, surrounding quotes removed.
+# Tries the new key first, then the old PRINTINBOX_-prefixed name, so settings
+# files written by an earlier install are still read.
 setting() {
     [ -f "$2" ] || return 0
-    sed -n "s/^$1=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
+    value=$(sed -n "s/^$1=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/")
+    if [ -n "$value" ]; then
+        printf '%s\n' "$value"
+        return 0
+    fi
+    old_key=${1/APKS_/PRINTINBOX_}
+    [ "$old_key" = "$1" ] && return 0
+    sed -n "s/^$old_key=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
 }
 
-data=${PRINTINBOX_DATA:-}
-[ -n "$data" ] || data=$(setting PRINTINBOX_DATA "$install_dir/.env")
-[ -n "$data" ] || data=$(setting PRINTINBOX_DATA "$project/.env")
-[ -n "$data" ] || data="$HOME/PrintInbox"
+data=${APKS_DATA:-}
+[ -n "$data" ] || data=$(setting APKS_DATA "$install_dir/.env")
+[ -n "$data" ] || data=$(setting APKS_DATA "$project/.env")
+[ -n "$data" ] || data="$HOME/AIPrintKnowledge"
 case "$data" in
     "~/"*) data="$HOME/${data#??}" ;;
 esac
 
-name=${PRINTINBOX_NAME:-}
-[ -n "$name" ] || name=$(setting PRINTINBOX_NAME "$install_dir/.env")
-[ -n "$name" ] || name="Hermes Print Inbox"
-port=${PRINTINBOX_PORT:-}
-[ -n "$port" ] || port=$(setting PRINTINBOX_PORT "$install_dir/.env")
+name=${APKS_NAME:-}
+[ -n "$name" ] || name=$(setting APKS_NAME "$install_dir/.env")
+[ -n "$name" ] || name="AI Knowledge"
+port=${APKS_PORT:-}
+[ -n "$port" ] || port=$(setting APKS_PORT "$install_dir/.env")
 [ -n "$port" ] || port=8631
 
 # The address other devices open the portal at. "localhost" would mean the
@@ -70,7 +79,7 @@ portal=$(setting PORTAL_BASE_URL "$install_dir/.env")
 [ -n "$portal" ] || [ -f "$install_dir/.env" ] || portal=$(setting PORTAL_BASE_URL "$project/.env")
 portal_note="kept from the settings file"
 if [ -z "$portal" ]; then
-    local_name=${PRINTINBOX_LOCAL_NAME:-}
+    local_name=${APKS_LOCAL_NAME:-}
     [ -n "$local_name" ] || local_name=$(scutil --get LocalHostName 2>/dev/null || true)
     case "$local_name" in
         ''|*[!A-Za-z0-9-]*) portal_note="not set: this computer's network name could not be read" ;;
@@ -89,7 +98,7 @@ zone=$(setting TZ "$install_dir/.env")
 [ -n "$zone" ] || [ -f "$install_dir/.env" ] || zone=$(setting TZ "$project/.env")
 zone_note="kept from the settings file"
 if [ -z "$zone" ]; then
-    zone=${PRINTINBOX_TZ:-}
+    zone=${APKS_TZ:-}
     [ -n "$zone" ] || zone=$(readlink /etc/localtime 2>/dev/null | sed -n 's|^.*/zoneinfo/||p')
     case "$zone" in
         ''|*[!A-Za-z0-9_+/-]*|/*|*..*) zone=""; zone_note="not set: this computer's time zone could not be read" ;;
@@ -109,7 +118,7 @@ else
 fi
 
 cat <<EOF
-Print Inbox: login services for macOS
+AI Print Knowledge Server: login services for macOS
 
 This will:
 
@@ -126,8 +135,8 @@ This will:
 
   3. Write two launch agents to
        $agents_dir
-     local.print-inbox-ipp     the printer, on port $port
-     local.print-inbox-stack   starts the containers at login
+     local.ai-print-knowledge-server-ipp     the printer, on port $port
+     local.ai-print-knowledge-server-stack   starts the containers at login
 
   4. Load them now:
 EOF
@@ -188,9 +197,9 @@ if [ ! -f "$env_file" ]; then
     fi
 fi
 chmod 600 "$env_file"
-if [ "$(setting PRINTINBOX_DATA "$env_file")" != "$data" ]; then
-    grep -v '^PRINTINBOX_DATA=' "$env_file" > "$env_file.new" || true
-    printf '\n# Set by install-macos.sh\nPRINTINBOX_DATA=%s\n' "$data" >> "$env_file.new"
+if [ "$(setting APKS_DATA "$env_file")" != "$data" ]; then
+    grep -v '^APKS_DATA=' "$env_file" > "$env_file.new" || true
+    printf '\n# Set by install-macos.sh\nAPKS_DATA=%s\n' "$data" >> "$env_file.new"
     chmod 600 "$env_file.new"
     mv "$env_file.new" "$env_file"
 fi
@@ -228,7 +237,7 @@ done
 cat <<EOF
 Loaded.
 
-  Check:        launchctl list | grep print-inbox
+  Check:        launchctl list | grep ai-print-knowledge-server
   Printer log:  $data/logs/ippeveprinter.log
   Settings:     $env_file   (run this installer again after changing it)
   Portal:       http://localhost:8630/

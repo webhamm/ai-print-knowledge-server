@@ -1,4 +1,4 @@
-"""The `printinbox` command."""
+"""The `ai-print-knowledge-server` command."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from .config import get_settings
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="printinbox", description="Print Inbox: printed documents, searchable.")
+    parser = argparse.ArgumentParser(prog="ai-print-knowledge-server", description="AI Print Knowledge Server: printed documents, searchable.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_worker = sub.add_parser("worker", help="take in print jobs and process them")

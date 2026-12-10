@@ -5,8 +5,8 @@ import json
 import pytest
 
 import pdfs
-from printinbox import parse
-from printinbox.config import Settings
+from ai_print_knowledge_server import parse
+from ai_print_knowledge_server.config import Settings
 
 
 @pytest.fixture(scope="module")
@@ -25,7 +25,7 @@ def testpage(work):
 
 def test_testpage_markdown(testpage):
     doc, _ = testpage
-    assert "PRINT INBOX TEST PAGE 7391" in doc.markdown
+    assert "APKS SERVER TEST PAGE 7391" in doc.markdown
     row = next(line for line in doc.markdown.splitlines() if "Item" in line and "|" in line)
     assert [c.strip() for c in row.strip("|").split("|")] == ["Item", "Qty", "Price"]
     assert doc.engine == "docling"
@@ -37,8 +37,8 @@ def test_testpage_blocks_and_pages(testpage):
     assert kinds == ["heading", "text", "figure", "heading", "table"]
     assert [b.level for b in doc.blocks if b.kind == "heading"] == [1, 2]
     assert all(b.page_no == 1 for b in doc.blocks)
-    assert doc.markdown.startswith("# Print Inbox Check")
-    assert doc.title == "Print Inbox Check"
+    assert doc.markdown.startswith("# Apks Server Check")
+    assert doc.title == "Apks Server Check"
     (page,) = doc.pages
     assert page.page_no == 1 and page.text_chars > 100 and page.ocr_used is False
     assert 0.005 < page.ink < 0.5 and 0.1 < page.picture_coverage < 0.25
@@ -74,6 +74,14 @@ def test_docling_json_written(testpage):
     saved = json.loads((out / "docling.json").read_text())
     assert saved["windows"][0]["pages"] == [1, 1]
     assert "texts" in saved["windows"][0]["document"]
+
+
+def test_windows_file_starts_with_the_format_tag(testpage):
+    # The stored windows file is tagged with the format version; the tag is
+    # part of the on-disk contract and must survive the rename.
+    _, out = testpage
+    first = (out / "docling.json").read_text()
+    assert first.startswith('{"schema": "printinbox/docling-windows/1"')
 
 
 def test_title_from_heading():
@@ -120,7 +128,7 @@ def test_docling_failure_falls_back(work, monkeypatch):
     doc = parse.parse_pdf(pdfs.testpage(work / "fb.pdf"), out, job_name="Microsoft Word - orders.docx",
                           force_ocr=False, s=Settings())
     assert doc.engine == "pdfium-fallback"
-    assert "PRINT INBOX TEST PAGE 7391" in doc.markdown
+    assert "APKS SERVER TEST PAGE 7391" in doc.markdown
     assert [b.kind for b in doc.blocks] == ["text"] and doc.blocks[0].page_no == 1
     assert doc.pages[0].text_chars > 100
     assert doc.title == "orders"
