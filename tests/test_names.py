@@ -8,7 +8,7 @@ SKIP_FILES = {"uv.lock", "tests/test_names.py"}
 # Kept on purpose: setting fallbacks, the stored format tag, and tests of both.
 ALLOWED = {"src/ai_print_knowledge_server/config.py", "src/ai_print_knowledge_server/parse.py",
            "frontend/install-macos.sh", "frontend/run-ipp.sh", "frontend/uninstall-macos.sh",
-           "compose.yaml", "tests/test_compose.py", "tests/test_config.py", "tests/frontend/test_install.py", "tests/test_parse.py", "README.md"}
+           "frontend/start-stack.sh", "tests/test_compose.py", "tests/test_config.py", "tests/frontend/test_install.py", "tests/test_parse.py", "README.md"}
 
 ROOT = Path(__file__).resolve().parents[1]
 

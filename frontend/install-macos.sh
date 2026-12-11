@@ -30,7 +30,9 @@ podman=${APKS_PODMAN:-${PRINTINBOX_PODMAN:-podman}}
 domain="gui/$(id -u)"
 labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
 image=localhost/ai-print-knowledge-server:local
-agent_path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# launchd starts its jobs with this PATH, not the one of your shell. The folders
+# podman and its compose program are found in now are put in front of it below.
+agent_path="/opt/homebrew/bin:/usr/local/bin:/opt/podman/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 mode=ask
 for arg in "$@"; do
@@ -170,6 +172,17 @@ if [ -n "$missing" ]; then
     echo "Missing on this computer:$missing" >&2
     [ "$mode" = dry ] || exit 1
 fi
+for program in podman-compose docker-compose "$podman"; do
+    found=$(command -v "$program" 2>/dev/null || true)
+    case "$found" in
+        /*) found=$(dirname "$found") ;;
+        *) continue ;;
+    esac
+    case ":$agent_path:" in
+        *":$found:"*) ;;
+        *) agent_path="$found:$agent_path" ;;
+    esac
+done
 if ! "$podman" image exists "$image" >/dev/null 2>&1; then
     echo "Note: the image $image was not found (or podman is not running)."
     echo "      Build it before the containers can start:"
@@ -209,12 +222,24 @@ if [ ! -f "$env_file" ]; then
     fi
 fi
 chmod 600 "$env_file"
-if [ "$(setting APKS_DATA "$env_file")" != "$data" ]; then
+# Value of one key exactly as named, without the fallback to the old name.
+own() {
+    sed -n "s/^$1=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
+}
+# compose.yaml reads only the APKS_ names, so a value that an old PRINTINBOX_
+# line supplies is written down under the new name too.
+if [ "$(own APKS_DATA "$env_file")" != "$data" ]; then
     grep -v '^APKS_DATA=' "$env_file" > "$env_file.new" || true
     printf '\n# Set by install-macos.sh\nAPKS_DATA=%s\n' "$data" >> "$env_file.new"
     chmod 600 "$env_file.new"
     mv "$env_file.new" "$env_file"
 fi
+for key in PORT NAME; do
+    [ -z "$(own "APKS_$key" "$env_file")" ] || continue
+    carried=$(own "PRINTINBOX_$key" "$env_file")
+    [ -n "$carried" ] || continue
+    printf '\n# Set by install-macos.sh: carried over from PRINTINBOX_%s\nAPKS_%s=%s\n' "$key" "$key" "$carried" >> "$env_file"
+done
 if [ -n "$set_portal" ] && [ -z "$(setting PORTAL_BASE_URL "$env_file")" ]; then
     printf '\n# Set by install-macos.sh: the address other devices open the portal at.\nPORTAL_BASE_URL=%s\n' \
         "$set_portal" >> "$env_file"

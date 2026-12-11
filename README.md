@@ -7,7 +7,10 @@ each page. The text, tables and pictures are indexed for search by meaning.
 Assistants such as Hermes, Claude Code, Codex, OpenClaw and Claude Desktop
 search and read your prints over MCP. You browse and edit them in a web portal.
 
-Formerly Print Inbox; settings named `PRINTINBOX_*` still work. An existing
+Formerly Print Inbox. The macOS installer and the installed services still
+read settings named `PRINTINBOX_*`; `podman compose` run by hand reads only the
+`APKS_*` names, so rename them in a `.env` you keep
+(`sed -i.bak 's/^PRINTINBOX_/APKS_/' .env`). An existing
 Print Inbox install does not upgrade by itself: see
 [Upgrading from Print Inbox](#upgrading-from-print-inbox).
 
@@ -40,13 +43,25 @@ Print Inbox install does not upgrade by itself: see
 ## Requirements
 
 - macOS or Linux.
-- podman, with `podman compose`.
+- podman, with `podman compose`. If that runs `podman-compose`, version 1.1 or
+  newer, and not 1.3.0: older ones do not know the `linux-host` profile, and
+  1.3.0 passes settings you left unset to the containers as unreadable text.
 - An OpenAI-compatible endpoint that serves a vision model and an embedding
-  model. Set it with `VLM_BASE_URL` and `EMBED_BASE_URL` in `.env`.
+  model. Set it with `VLM_BASE_URL` and `EMBED_BASE_URL` in `.env`. There is
+  no default address. Without one, prints are still read and found by keyword,
+  but pictures get no description and search by meaning is off.
+- On Linux, for the printer: the Avahi daemon running on the host
+  (`avahi-daemon`). The printer does not start without it.
+- For `scripts/smoke.sh` without `--upload`: `ipptool` on the host. macOS has
+  it; on Linux it comes with the CUPS tools (`cups-ipp-utils` or
+  `cups-client`, depending on the distribution).
 
 ## Quick start
 
-1. Copy the settings and edit what you need (the model endpoint first):
+1. Copy the settings, then set `VLM_BASE_URL` in `.env` to where your models
+   run. For a model server on this computer, such as Ollama or LM Studio, that
+   is `http://host.containers.internal:<port>/v1`. On Linux the model server
+   must then listen on more than `127.0.0.1` (for Ollama, `OLLAMA_HOST=0.0.0.0`).
 
    ```
    cp .env.example .env

@@ -8,6 +8,9 @@
 #   podman compose --profile linux-host up -d --build    Linux, with the printer
 #
 # Settings come from a `.env` file beside this one; see .env.example.
+#
+# Keep every default below plain. Do not put one variable inside another's
+# default: podman-compose before 1.6 cannot read that.
 name: ai-print-knowledge-server
 
 # APKS_DATA is deliberately not set here. It names the folder on the
@@ -16,13 +19,13 @@ name: ai-print-knowledge-server
 # lines, so naming it here would mount /data from the VM instead of the folder.
 x-environment: &environment
   APKS_DB: /var/lib/ai-print-knowledge-server/index.sqlite
-  APKS_PORT: ${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
-  APKS_NAME: ${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
+  APKS_PORT: ${APKS_PORT:-8631}
+  APKS_NAME: ${APKS_NAME:-AI Knowledge}
   ASSISTANT_NAME: ${ASSISTANT_NAME:-the assistant}
   PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:8630}
   PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
   PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-}
-  VLM_BASE_URL: ${VLM_BASE_URL:-http://192.168.1.71:11434/v1}
+  VLM_BASE_URL: ${VLM_BASE_URL:-}
   VLM_MODEL: ${VLM_MODEL:-qwen/qwen3.8-27b}
   VLM_API_KEY: ${VLM_API_KEY:-}
   EMBED_BASE_URL: ${EMBED_BASE_URL:-}
@@ -45,7 +48,7 @@ services:
     restart: unless-stopped
     environment: *environment
     volumes:
-      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
       - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
       - ai-print-knowledge-server-models:/models
     mem_limit: 6g
@@ -65,7 +68,7 @@ services:
       # MCP endpoint for AI assistants: this machine only.
       - "127.0.0.1:8632:8632"
     volumes:
-      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
       - ai-print-knowledge-server-db:/var/lib/ai-print-knowledge-server
     mem_limit: 1g
     healthcheck:
@@ -87,10 +90,13 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      APKS_PORT: ${APKS_PORT:-${PRINTINBOX_PORT:-8631}}
-      APKS_NAME: ${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}
+      APKS_PORT: ${APKS_PORT:-8631}
+      APKS_NAME: ${APKS_NAME:-AI Knowledge}
+      APKS_FORMATS: ${APKS_FORMATS:-application/pdf,image/urf,image/pwg-raster,image/jpeg}
+      APKS_MDNS: ${APKS_MDNS:-_print,_universal}
+      TZ: ${TZ:-UTC}
     volumes:
-      - ${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data
+      - ${APKS_DATA:-~/AIPrintKnowledge}:/data
       - /run/avahi-daemon/socket:/run/avahi-daemon/socket
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
 

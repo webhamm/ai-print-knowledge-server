@@ -52,7 +52,7 @@ def test_data_folder_name_is_not_shadowed_inside_the_services():
     services = _compose()["services"]
     for name in ("api", "worker", "ipp"):
         assert "APKS_DATA" not in services[name]["environment"], name
-        assert "${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data" in services[name]["volumes"], name
+        assert "${APKS_DATA:-~/AIPrintKnowledge}:/data" in services[name]["volumes"], name
     assert "APKS_DATA=/data" in (ROOT / "Containerfile").read_text()
     assert "APKS_DATA=/data" in (FRONTEND / "Containerfile").read_text()
 
@@ -89,8 +89,7 @@ def test_named_volumes_keep_plain_names():
 def test_every_compose_variable_is_documented():
     wanted = set(re.findall(r"\$\{([A-Z][A-Z0-9_]+)", (ROOT / "compose.yaml").read_text()))
     assert wanted, "compose.yaml should take its settings from the environment"
-    # the old PRINTINBOX_* names are undocumented fallbacks nested inside the new ones
-    assert {k for k in wanted if not k.startswith("PRINTINBOX_")} - {"HOME"} <= _env_example_keys()
+    assert wanted - {"HOME"} <= _env_example_keys()
 
 
 def test_env_example_names_only_real_settings():
@@ -146,10 +145,21 @@ def test_time_zone_reaches_the_containers():
     assert "TZ" in _env_example_keys()
 
 
-def test_compose_still_honours_the_old_setting_names():
-    # An old .env with only PRINTINBOX_* keys must reach the containers: the new
-    # name wins, the old one is the fallback, the built-in default comes last.
+def test_compose_defaults_are_never_nested():
+    # podman-compose before 1.6 ends a default at the first "}", so
+    # ${A:-${B:-x}} breaks the file there. The old PRINTINBOX_* names are
+    # handed over by start-stack.sh and the Python settings instead.
     text = (ROOT / "compose.yaml").read_text()
-    assert text.count("${APKS_DATA:-${PRINTINBOX_DATA:-~/AIPrintKnowledge}}:/data") == 3
-    assert "${APKS_PORT:-${PRINTINBOX_PORT:-8631}}" in text
-    assert "${APKS_NAME:-${PRINTINBOX_NAME:-AI Knowledge}}" in text
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert not re.search(r"\$\{[^}]*\$\{", code)
+    assert "PRINTINBOX_" not in code
+
+
+def test_no_model_address_is_built_in():
+    assert _compose()["services"]["worker"]["environment"]["VLM_BASE_URL"] == "${VLM_BASE_URL:-}"
+
+
+def test_the_linux_printer_gets_its_settings():
+    env = _compose()["services"]["ipp"]["environment"]
+    for key in ("APKS_PORT", "APKS_NAME", "APKS_FORMATS", "APKS_MDNS", "TZ"):
+        assert env[key].startswith("${" + key + ":-"), key

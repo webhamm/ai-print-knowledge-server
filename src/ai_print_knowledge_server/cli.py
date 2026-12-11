@@ -132,6 +132,7 @@ def _status_text(status: dict) -> str:
     from .library import ago_text
 
     models = {True: "working", False: "not reachable", None: "not checked yet"}
+    unset = "no model address is set (VLM_BASE_URL in .env)"
     if status["worker_age_s"] is None:
         seen = "not seen yet"
     else:
@@ -145,8 +146,8 @@ def _status_text(status: dict) -> str:
         f"Stored:               {_count(status['total_jobs'], 'print')}",
         f"Last print:           {status['last_job_at'] or 'none yet'}",
         f"Worker:               {seen}",
-        f"Picture descriptions: {models[status['vision_ok']]}",
-        f"Search by meaning:    {models[status['embeddings_ok']]}",
+        f"Picture descriptions: {models[status['vision_ok']] if status['vision_set'] else unset}",
+        f"Search by meaning:    {models[status['embeddings_ok']] if status['embeddings_set'] else unset}",
         f"Free disk space:      {status['disk_free_gb']} GB{low}",
     ])
 

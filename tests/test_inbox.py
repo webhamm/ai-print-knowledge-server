@@ -76,6 +76,7 @@ def test_intake_marks_duplicate(s, conn, make_item, clients):
     assert jobs.read_manifest(layout.job_dir(s, second))["duplicate_of"] == first
 
 
+
 def test_intake_records_the_client(s, conn, make_item, tmp_path):
     spool = "/Users/owner/AIPrintKnowledge/spool/4-untitled.pdf"
     log = tmp_path / "ipp.log"
