@@ -11,6 +11,32 @@ Formerly Print Inbox; settings named `PRINTINBOX_*` still work. An existing
 Print Inbox install does not upgrade by itself: see
 [Upgrading from Print Inbox](#upgrading-from-print-inbox).
 
+## What it looks like
+
+1. **Add it like any printer.** It announces itself on the network; no driver to install.
+
+   ![macOS Add Printer dialog listing AI Knowledge as a Bonjour printer](docs/img/01-add-printer.png)
+
+2. **It sits beside your real printers.**
+
+   ![macOS printer list with AI Knowledge idle beside a physical laser printer](docs/img/02-printer-listed.png)
+
+3. **Print from any app.** Choose AI Knowledge as the destination.
+
+   ![Browser print dialog with AI Knowledge chosen as the destination for a three-page schedule](docs/img/03-print-dialog.png)
+
+4. **Browse and search in the portal.** Thumbnails, titles, who printed what, status and tags.
+
+   ![Portal list of prints with thumbnails, titles, who printed them, status and tags](docs/img/04-portal-prints.png)
+
+5. **Correct the details.** Title, who printed it, tags and notes.
+
+   ![Edit details form with title, printed by, tags and notes](docs/img/05-edit-details.png)
+
+6. **Rewrite with AI.** Give an instruction for a page; the model drafts new text for you to review.
+
+   ![Rewrite with AI page showing an instruction being applied to page 1 of a print](docs/img/06-rewrite-with-ai.png)
+
 ## Requirements
 
 - macOS or Linux.
