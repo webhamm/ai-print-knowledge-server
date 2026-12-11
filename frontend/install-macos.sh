@@ -30,7 +30,9 @@ podman=${APKS_PODMAN:-${PRINTINBOX_PODMAN:-podman}}
 domain="gui/$(id -u)"
 labels="local.ai-print-knowledge-server-ipp local.ai-print-knowledge-server-stack"
 image=localhost/ai-print-knowledge-server:local
-agent_path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# launchd starts its jobs with this PATH, not the one of your shell. The folders
+# podman and its compose program are found in now are put in front of it below.
+agent_path="/opt/homebrew/bin:/usr/local/bin:/opt/podman/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 mode=ask
 for arg in "$@"; do
@@ -170,6 +172,17 @@ if [ -n "$missing" ]; then
     echo "Missing on this computer:$missing" >&2
     [ "$mode" = dry ] || exit 1
 fi
+for program in podman-compose docker-compose "$podman"; do
+    found=$(command -v "$program" 2>/dev/null || true)
+    case "$found" in
+        /*) found=$(dirname "$found") ;;
+        *) continue ;;
+    esac
+    case ":$agent_path:" in
+        *":$found:"*) ;;
+        *) agent_path="$found:$agent_path" ;;
+    esac
+done
 if ! "$podman" image exists "$image" >/dev/null 2>&1; then
     echo "Note: the image $image was not found (or podman is not running)."
     echo "      Build it before the containers can start:"

@@ -9,6 +9,25 @@ here=$(cd "$(dirname "$0")" && pwd)
 podman=${APKS_PODMAN:-podman}
 cd "$here"
 
+if ! command -v "$podman" >/dev/null 2>&1; then
+    echo "start-stack: $podman was not found (PATH is $PATH). Run frontend/install-macos.sh from the repository again: it records where podman is." >&2
+    exit 1
+fi
+
+# compose.yaml reads only the APKS_ names. A settings file kept from Print Inbox
+# has PRINTINBOX_ names: hand each one over under its new name, unless the new
+# name is set here or in the file.
+if [ -f "$here/.env" ]; then
+    for key in DATA PORT NAME; do
+        eval "current=\${APKS_$key:-}"
+        [ -z "$current" ] || continue
+        grep -q "^APKS_$key=" "$here/.env" && continue
+        value=$(sed -n "s/^PRINTINBOX_$key=//p" "$here/.env" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/")
+        [ -n "$value" ] || continue
+        export "APKS_$key=$value"
+    done
+fi
+
 # Right after login the VM may still be off. Starting one that already runs
 # fails, which is fine.
 "$podman" machine start >/dev/null 2>&1 || true

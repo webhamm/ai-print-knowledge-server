@@ -356,3 +356,48 @@ def test_uninstall_finds_the_data_folder_in_an_old_settings_file(box, tmp_path):
     del box.env["APKS_DATA"]
     result = box(UNINSTALL, "--dry-run")
     assert result.returncode == 0 and f"{tmp_path}/olddata" in result.stdout
+
+
+def test_launch_agents_can_find_podman_wherever_it_is_installed(box, tmp_path):
+    # launchd does not use the shell's PATH: the folder podman was found in is written down.
+    box.env["APKS_PODMAN"] = "podman"
+    box.env["PATH"] = f"{tmp_path / 'bin'}:{box.env['PATH']}"
+    assert box(INSTALL, "--yes").returncode == 0
+    for label in LABELS:
+        path = plistlib.loads((box.agents / f"{label}.plist").read_bytes())["EnvironmentVariables"]["PATH"].split(":")
+        assert path[0] == str(tmp_path / "bin")
+        assert "/opt/podman/bin" in path and "/opt/homebrew/bin" in path
+
+
+def test_stack_script_says_so_when_podman_is_missing(box):
+    assert box(INSTALL, "--yes").returncode == 0
+    box.env["APKS_PODMAN"] = "no-such-podman"
+    result = subprocess.run(["/bin/sh", str(box.install / "start-stack.sh")], env=box.env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1 and "was not found" in result.stderr
+
+
+def _stack_environment(box, settings: str, **extra) -> dict:
+    """What compose sees when start-stack.sh runs beside this settings file."""
+    assert box(INSTALL, "--yes").returncode == 0
+    seen = box.install.parent / "compose-env.txt"
+    podman = Path(box.env["APKS_PODMAN"])
+    podman.write_text(f'#!/bin/sh\n[ "$1" = compose ] && env > "{seen}"\nexit 0\n')
+    (box.install / ".env").write_text(settings)
+    env = {k: v for k, v in box.env.items() if k != "APKS_DATA"} | extra
+    result = subprocess.run(["/bin/sh", str(box.install / "start-stack.sh")], env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    return dict(line.split("=", 1) for line in seen.read_text().splitlines() if "=" in line)
+
+
+def test_stack_script_hands_old_setting_names_to_compose(box):
+    env = _stack_environment(box, 'PRINTINBOX_DATA=/old/docs\nPRINTINBOX_PORT=9631\nPRINTINBOX_NAME="Study Printer"\n')
+    assert env["APKS_DATA"] == "/old/docs" and env["APKS_PORT"] == "9631" and env["APKS_NAME"] == "Study Printer"
+
+
+def test_stack_script_leaves_new_setting_names_alone(box):
+    env = _stack_environment(box, "PRINTINBOX_DATA=/old/docs\nAPKS_DATA=/new/docs\nPRINTINBOX_PORT=9631\n",
+                             APKS_PORT="7001")
+    assert "APKS_DATA" not in env, "compose reads it from the file"
+    assert env["APKS_PORT"] == "7001"

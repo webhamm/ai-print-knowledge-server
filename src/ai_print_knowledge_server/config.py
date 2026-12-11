@@ -30,7 +30,10 @@ class Settings(BaseSettings):
     # How changes and exports made through MCP are labelled in the portal.
     assistant_name: str = Field("the assistant", validation_alias="ASSISTANT_NAME")
 
-    vlm_base_url: str = Field("http://192.168.1.71:11434/v1", validation_alias="VLM_BASE_URL")
+    # No default: where the models run differs on every network. Until it is set,
+    # prints are still read and found by keyword, without picture descriptions
+    # or search by meaning.
+    vlm_base_url: str = Field("", validation_alias="VLM_BASE_URL")
     vlm_model: str = Field("qwen/qwen3.8-27b", validation_alias="VLM_MODEL")
     vlm_api_key: str = Field("", validation_alias="VLM_API_KEY")
     embed_base_url: str = Field("", validation_alias="EMBED_BASE_URL")
@@ -72,7 +75,10 @@ def assert_private_url(url: str, settings: Settings) -> None:
     """
     if settings.allow_remote_inference:
         return
-    host = urlsplit(url).hostname if url else None
+    if not url:
+        raise RemoteInferenceBlocked("no model endpoint is set: set VLM_BASE_URL in .env "
+                                     "(and EMBED_BASE_URL, if the embedding model is served elsewhere)")
+    host = urlsplit(url).hostname
     if not host:
         raise RemoteInferenceBlocked(f"not a usable inference URL: {url!r}")
     if host in _LOCAL_NAMES:

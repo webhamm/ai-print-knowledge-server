@@ -30,6 +30,22 @@ def offline():
     vlm.DEFAULT_TRANSPORT, embed.DEFAULT_TRANSPORT = before
 
 
+@pytest.fixture(autouse=True, scope="session")
+def model_address():
+    """The settings ship without a model address. The tests give them a private
+    one, which the `offline` transport answers or refuses; a test that wants
+    none removes it."""
+    import os
+
+    before = os.environ.get("VLM_BASE_URL")
+    os.environ["VLM_BASE_URL"] = "http://10.0.0.9:1234/v1"
+    yield
+    if before is None:
+        os.environ.pop("VLM_BASE_URL", None)
+    else:
+        os.environ["VLM_BASE_URL"] = before
+
+
 @pytest.fixture
 def eastern(monkeypatch):
     """The process clock set to New York for one test: five hours behind UTC in

@@ -253,8 +253,10 @@ def _filters(kinds, date_from, date_to, user, job_ids, include_duplicates, tags=
                      " GROUP BY job_id HAVING count(DISTINCT tag) = ?)")
         args += [*wanted, len(wanted)]
     if not include_duplicates:
-        # A reprint is hidden only while the print it copies still exists.
-        parts.append("(j.duplicate_of IS NULL OR NOT EXISTS (SELECT 1 FROM jobs o WHERE o.id = j.duplicate_of))")
+        # A reprint is hidden only while the print it copies still exists and was
+        # read: a reprint of a print that failed is the only copy there is to find.
+        parts.append("(j.duplicate_of IS NULL OR NOT EXISTS (SELECT 1 FROM jobs o WHERE o.id = j.duplicate_of"
+                     " AND o.status IN ('ready', 'ready_degraded')))")
     return "".join(f" AND {p}" for p in parts), args
 
 

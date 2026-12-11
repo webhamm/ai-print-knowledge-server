@@ -11,7 +11,7 @@ def test_defaults_match_the_spec(monkeypatch):
     s = Settings()
     assert str(s.data_dir) == "/data"
     assert str(s.db_path) == "/var/lib/ai-print-knowledge-server/index.sqlite"
-    assert s.vlm_base_url == "http://192.168.1.71:11434/v1"
+    assert s.vlm_base_url == "", "where the models run differs on every network"
     assert s.vlm_model == "qwen/qwen3.8-27b"
     assert s.embed_model == "text-embedding-nomic-embed-text-v1.5"
     assert s.embed_dim == 768
@@ -85,3 +85,10 @@ def test_assistant_name(monkeypatch):
     assert Settings().assistant_name == "the assistant"
     monkeypatch.setenv("ASSISTANT_NAME", "Hermes")
     assert Settings().assistant_name == "Hermes"
+
+
+def test_no_model_address_says_what_to_set(monkeypatch):
+    monkeypatch.delenv("VLM_BASE_URL", raising=False)
+    s = Settings()
+    with pytest.raises(RemoteInferenceBlocked, match="VLM_BASE_URL"):
+        assert_private_url(s.effective_embed_base_url, s)

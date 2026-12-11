@@ -105,6 +105,15 @@ def test_search_collapses_duplicates(library):
     assert {h.job_id for h in both} == {C, "20261206T090000Z-0000000d"}
 
 
+def test_search_shows_a_copy_whose_first_print_failed(library):
+    add_job(library, "20261206T090000Z-0000000d", duplicate_of=C)
+    index.write_chunks(library, "20261206T090000Z-0000000d", [text(0, "ferry timetable")])
+    library.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (C,))
+    library.execute("DELETE FROM chunks WHERE job_id = ?", (C,))
+    library.commit()
+    assert [h.job_id for h in index.search(library, None, "ferry").hits] == ["20261206T090000Z-0000000d"]
+
+
 def test_search_shows_a_copy_whose_first_print_was_deleted(library):
     add_job(library, "20261206T090000Z-0000000d", duplicate_of=C)
     index.write_chunks(library, "20261206T090000Z-0000000d", [text(0, "ferry timetable")])

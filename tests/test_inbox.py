@@ -76,6 +76,14 @@ def test_intake_marks_duplicate(s, conn, make_item, clients):
     assert jobs.read_manifest(layout.job_dir(s, second))["duplicate_of"] == first
 
 
+def test_a_reprint_of_a_failed_print_is_not_a_duplicate(s, conn, make_item, clients):
+    first = inbox.intake(conn, s, make_item(A, b"%PDF same bytes"), clients)
+    conn.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (first,))
+    conn.commit()
+    second = inbox.intake(conn, s, make_item(B, b"%PDF same bytes"), clients)
+    assert row(conn, second)["duplicate_of"] is None
+
+
 def test_intake_records_the_client(s, conn, make_item, tmp_path):
     spool = "/Users/owner/AIPrintKnowledge/spool/4-untitled.pdf"
     log = tmp_path / "ipp.log"

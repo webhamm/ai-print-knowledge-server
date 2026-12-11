@@ -162,7 +162,9 @@ def _manifest(conn: sqlite3.Connection, item: Path, original: Path, meta: dict, 
     job_id = meta["id"]
     sha, size = _sha256(original)
     first = conn.execute(
-        "SELECT id FROM jobs WHERE source_sha256 = ? AND duplicate_of IS NULL AND id != ? ORDER BY id LIMIT 1",
+        # A print that failed is not a first copy: the reprint is the one to read.
+        "SELECT id FROM jobs WHERE source_sha256 = ? AND duplicate_of IS NULL AND id != ? AND status != 'failed'"
+        " ORDER BY id LIMIT 1",
         (sha, job_id),
     ).fetchone()
     host, ip = split_client(clients.lookup(str(meta.get("spool_path", ""))))
