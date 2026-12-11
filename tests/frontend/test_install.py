@@ -401,3 +401,18 @@ def test_stack_script_leaves_new_setting_names_alone(box):
                              APKS_PORT="7001")
     assert "APKS_DATA" not in env, "compose reads it from the file"
     assert env["APKS_PORT"] == "7001"
+
+
+def test_install_writes_old_setting_names_down_under_the_new_ones(box, tmp_path):
+    # compose.yaml reads only the APKS_ names, whoever runs it.
+    box.install.mkdir()
+    (box.install / ".env").write_text(f'APKS_DATA=\nPRINTINBOX_DATA={tmp_path}/old docs\n'
+                                      'PRINTINBOX_PORT=9631\nPRINTINBOX_NAME="Study Printer"\n')
+    del box.env["APKS_DATA"]
+    assert box(INSTALL, "--yes").returncode == 0
+    lines = (box.install / ".env").read_text().splitlines()
+    assert f"APKS_DATA={tmp_path}/old docs" in lines
+    assert "APKS_PORT=9631" in lines and "APKS_NAME=Study Printer" in lines
+    before = (box.install / ".env").read_text()
+    assert box(INSTALL, "--yes").returncode == 0
+    assert (box.install / ".env").read_text() == before, "a second run adds nothing"

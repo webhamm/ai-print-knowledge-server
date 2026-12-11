@@ -247,6 +247,9 @@ def status(conn: sqlite3.Connection, s: Settings) -> dict:
         "last_job_at": conn.execute("SELECT max(received_at) FROM jobs").fetchone()[0],
         "vision_ok": flag("vision_ok"),
         "embeddings_ok": flag("embeddings_ok"),
+        # False: no address to ask, which no amount of waiting fixes.
+        "vision_set": bool(s.vlm_base_url),
+        "embeddings_set": bool(s.effective_embed_base_url),
         "disk_free_gb": round(free / 2**30, 1),
         "disk_low": free < ops.LOW_DISK_BYTES,      # the worker waits until there is room again
         "worker_seen_at": meta.get("worker_seen_at"),

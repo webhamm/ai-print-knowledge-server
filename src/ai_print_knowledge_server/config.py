@@ -73,11 +73,11 @@ def assert_private_url(url: str, settings: Settings) -> None:
     Printed documents are sent to this URL (page images, text), so the
     default is to refuse anything that could leave the LAN.
     """
-    if settings.allow_remote_inference:
-        return
     if not url:
         raise RemoteInferenceBlocked("no model endpoint is set: set VLM_BASE_URL in .env "
                                      "(and EMBED_BASE_URL, if the embedding model is served elsewhere)")
+    if settings.allow_remote_inference:
+        return
     host = urlsplit(url).hostname
     if not host:
         raise RemoteInferenceBlocked(f"not a usable inference URL: {url!r}")

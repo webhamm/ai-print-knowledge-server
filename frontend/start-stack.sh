@@ -16,12 +16,13 @@ fi
 
 # compose.yaml reads only the APKS_ names. A settings file kept from Print Inbox
 # has PRINTINBOX_ names: hand each one over under its new name, unless the new
-# name is set here or in the file.
+# name is set here or in the file. (The installer writes the new names into
+# the file as well; this covers a file edited since.)
 if [ -f "$here/.env" ]; then
     for key in DATA PORT NAME; do
         eval "current=\${APKS_$key:-}"
         [ -z "$current" ] || continue
-        grep -q "^APKS_$key=" "$here/.env" && continue
+        grep -q "^APKS_$key=." "$here/.env" && continue
         value=$(sed -n "s/^PRINTINBOX_$key=//p" "$here/.env" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/")
         [ -n "$value" ] || continue
         export "APKS_$key=$value"

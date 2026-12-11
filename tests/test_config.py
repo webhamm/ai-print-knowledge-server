@@ -92,3 +92,8 @@ def test_no_model_address_says_what_to_set(monkeypatch):
     s = Settings()
     with pytest.raises(RemoteInferenceBlocked, match="VLM_BASE_URL"):
         assert_private_url(s.effective_embed_base_url, s)
+
+
+def test_no_model_address_is_reported_even_when_remote_models_are_allowed():
+    with pytest.raises(RemoteInferenceBlocked, match="VLM_BASE_URL"):
+        assert_private_url("", Settings(allow_remote_inference=True))

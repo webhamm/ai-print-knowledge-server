@@ -650,3 +650,14 @@ def test_worker_is_seen_while_it_reads_a_long_document(s, testpage_pdf, monkeypa
     with pytest.raises(Stop):
         worker.run(s)
     assert refreshed == [True]
+
+
+def test_status_says_when_no_model_address_is_set(lib, monkeypatch, capsys):
+    bare = lib.s.model_copy(update={"vlm_base_url": "", "embed_base_url": ""})
+    monkeypatch.setattr(cli, "get_settings", lambda: bare)
+    assert cli.main(["status"]) == 0
+    text = capsys.readouterr().out
+    assert text.count("no model address is set (VLM_BASE_URL in .env)") == 2
+    monkeypatch.setattr(cli, "get_settings", lambda: lib.s)
+    assert cli.main(["status"]) == 0
+    assert "no model address" not in capsys.readouterr().out

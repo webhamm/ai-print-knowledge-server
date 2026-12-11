@@ -222,12 +222,24 @@ if [ ! -f "$env_file" ]; then
     fi
 fi
 chmod 600 "$env_file"
-if [ "$(setting APKS_DATA "$env_file")" != "$data" ]; then
+# Value of one key exactly as named, without the fallback to the old name.
+own() {
+    sed -n "s/^$1=//p" "$2" | tail -1 | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
+}
+# compose.yaml reads only the APKS_ names, so a value that an old PRINTINBOX_
+# line supplies is written down under the new name too.
+if [ "$(own APKS_DATA "$env_file")" != "$data" ]; then
     grep -v '^APKS_DATA=' "$env_file" > "$env_file.new" || true
     printf '\n# Set by install-macos.sh\nAPKS_DATA=%s\n' "$data" >> "$env_file.new"
     chmod 600 "$env_file.new"
     mv "$env_file.new" "$env_file"
 fi
+for key in PORT NAME; do
+    [ -z "$(own "APKS_$key" "$env_file")" ] || continue
+    carried=$(own "PRINTINBOX_$key" "$env_file")
+    [ -n "$carried" ] || continue
+    printf '\n# Set by install-macos.sh: carried over from PRINTINBOX_%s\nAPKS_%s=%s\n' "$key" "$key" "$carried" >> "$env_file"
+done
 if [ -n "$set_portal" ] && [ -z "$(setting PORTAL_BASE_URL "$env_file")" ]; then
     printf '\n# Set by install-macos.sh: the address other devices open the portal at.\nPORTAL_BASE_URL=%s\n' \
         "$set_portal" >> "$env_file"

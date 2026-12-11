@@ -44,7 +44,8 @@ Print Inbox install does not upgrade by itself: see
 
 - macOS or Linux.
 - podman, with `podman compose`. If that runs `podman-compose`, version 1.1 or
-  newer: older ones do not know the `linux-host` profile.
+  newer, and not 1.3.0: older ones do not know the `linux-host` profile, and
+  1.3.0 passes settings you left unset to the containers as unreadable text.
 - An OpenAI-compatible endpoint that serves a vision model and an embedding
   model. Set it with `VLM_BASE_URL` and `EMBED_BASE_URL` in `.env`. There is
   no default address. Without one, prints are still read and found by keyword,
@@ -59,7 +60,8 @@ Print Inbox install does not upgrade by itself: see
 
 1. Copy the settings, then set `VLM_BASE_URL` in `.env` to where your models
    run. For a model server on this computer, such as Ollama or LM Studio, that
-   is `http://host.containers.internal:<port>/v1`.
+   is `http://host.containers.internal:<port>/v1`. On Linux the model server
+   must then listen on more than `127.0.0.1` (for Ollama, `OLLAMA_HOST=0.0.0.0`).
 
    ```
    cp .env.example .env
