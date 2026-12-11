@@ -168,3 +168,7 @@ into `~/Library/LaunchAgents/` and load them with `launchctl bootstrap`.
 See [docs/harnesses.md](docs/harnesses.md) for Hermes, Claude Code, Codex,
 OpenClaw, Claude Desktop, any other MCP client, and an assistant on another
 machine.
+
+## License
+
+[MIT](LICENSE).
